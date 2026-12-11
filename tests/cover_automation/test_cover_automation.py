@@ -4025,6 +4025,110 @@ class TestMaoveCoverIfNeeded:
         assert actual_pos is None
         assert message == "Skipped minor adjustment"
 
+    @pytest.mark.parametrize(
+        "control_reason",
+        [MovementControlReason.EVENING_CLOSURE, MovementControlReason.EVENING_CLOSURE_HOLD],
+    )
+    @pytest.mark.parametrize(
+        ("current_position", "evening_position", "expected_message"),
+        [
+            (10, 10, "No movement needed"),
+            (10, 7, "Skipped minor adjustment"),
+        ],
+    )
+    async def test_move_cover_if_needed_evening_closure_claims_cover_already_at_position(
+        self,
+        cover_automation,
+        mock_cover_pos_history_mgr,
+        mock_ha_interface,
+        mock_resolved_config,
+        current_position,
+        evening_position,
+        expected_message,
+        control_reason,
+    ):
+        """Evening closure takes ownership of a cover already at its evening closure position.
+
+        This applies to the closing trigger and to the "keep closed" hold cycles, e.g., for a
+        cover closed manually during the night. Without ownership, passive daytime control
+        would not reopen the cover in the morning.
+        """
+
+        mock_resolved_config.covers_min_position_delta = 5
+        decision = MovementDecision(evening_position, MovementDirection.CLOSING, control_reason, False)
+
+        movement_needed, actual_pos, message = await cover_automation._move_cover_if_needed(
+            current_pos=current_position,
+            features=CoverEntityFeature.SET_POSITION,
+            decision=decision,
+        )
+
+        assert movement_needed is False
+        assert actual_pos is None
+        assert message == expected_message
+        mock_ha_interface.set_cover_position.assert_not_called()
+        mock_cover_pos_history_mgr.set_automation_managed_state.assert_called_once_with(
+            "cover.test",
+            AutomationManagedState(position=current_position, automation_mode=AutomationMode.EVENING_CLOSURE),
+        )
+
+    async def test_move_cover_if_needed_heat_protection_without_movement_does_not_claim(self, cover_automation, mock_cover_pos_history_mgr):
+        """Only evening closure claims ownership without movement; heat protection doesn't."""
+
+        movement_needed, _actual_pos, _message = await cover_automation._move_cover_if_needed(
+            current_pos=0,
+            features=CoverEntityFeature.SET_POSITION,
+            decision=MovementDecision(0, MovementDirection.CLOSING, MovementControlReason.HEAT_PROTECTION, False),
+        )
+
+        assert movement_needed is False
+        mock_cover_pos_history_mgr.set_automation_managed_state.assert_not_called()
+
+    async def test_cover_at_evening_closure_position_reopens_in_passive_mode(
+        self, basic_config, mock_ha_interface, mock_logger, mock_resolved_config
+    ):
+        """A cover moved manually to its evening closure position is reopened in the morning after evening closure.
+
+        Scenario: the user moves the cover to 10 % during the day; the evening closure position is 10 %.
+        """
+
+        mock_resolved_config.lock_mode = LockMode.UNLOCKED
+        mock_resolved_config.automatic_reopening_mode = ReopeningMode.PASSIVE
+        mock_resolved_config.daytime_strategy = const.DaytimeStrategy.LET_LIGHT_IN
+        history_manager = CoverPositionHistoryManager()
+        cover_automation = CoverAutomation(
+            entity_id="cover.test",
+            resolved=mock_resolved_config,
+            config=basic_config,
+            cover_pos_history_mgr=history_manager,
+            ha_interface=mock_ha_interface,
+            logger=mock_logger,
+        )
+
+        # Evening: already at the evening closure position, so no movement
+        moved, _actual_pos, _message = await cover_automation._move_cover_if_needed(
+            current_pos=10,
+            features=CoverEntityFeature.SET_POSITION,
+            decision=MovementDecision(10, MovementDirection.CLOSING, MovementControlReason.EVENING_CLOSURE, False),
+        )
+        assert moved is False
+
+        # Morning: normal daytime control reopens the cover
+        morning_sensor_data = make_sensor_data(
+            sun_azimuth=180.0,
+            sun_elevation=20.0,
+            temp_max=20.0,
+            temp_hot=False,
+            weather_condition="cloudy",
+            weather_sunny=False,
+            evening_closure=False,
+            post_evening_closure=False,
+        )
+        decision = cover_automation._calculate_movement_decision(morning_sensor_data, sun_hitting=False, current_pos=10)
+
+        assert decision.direction == MovementDirection.OPENING
+        assert decision.desired_position == 100
+
     async def test_move_cover_if_needed_clears_reopen_state_when_already_open(self, cover_automation, mock_cover_pos_history_mgr):
         """Opening no-op should still clear automation-closed and delayed-reopen markers."""
 
