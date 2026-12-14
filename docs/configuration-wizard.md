@@ -208,16 +208,18 @@ You can also have the automation **pre-close covers in the evening before a hot 
 
 Blocked time range settings:
 
-- **Disable automation in time range:** Enable or disable the blocked time range function.
+- **Disable automation in time range:** Enable or disable the blocked time range function. The other blocked time range settings are only shown while this is enabled.
 - **Blocked time range: mode:** Specifies the blocked time range:
   - **Absolute time:** A fixed time of day.
   - **External:** Set the blocked time range from your own automation.
     - The integration creates two additional entities that receive the start and end of the blocked time range.
     - These entities are fully managed, i.e., they're deleted again if the mode is changed away from `external`.
     - If either of these entities has no valid time, no time range is blocked.
-- **Disable from:** Start time of the time period in which the automation should be inactive.
-- **Disable until:** End time of the time period in which the automation should be inactive.
+- **Disable from:** Start time of the time period in which the automation should be inactive. Only shown in the mode `Absolute time`.
+- **Disable until:** End time of the time period in which the automation should be inactive. Only shown in the mode `Absolute time`.
 - **Pre-close for next-morning heat protection:** In the evening before a hot sunny day, pre-close covers the sun will shine on the next morning.
+
+Hidden settings keep their values. They apply again once they're shown again.
 
 ### Evening Closure & Morning Opening
 
@@ -229,6 +231,7 @@ The same covers become eligible to reopen in the morning if normal automation pe
 
 - Covers closed by the evening closure function stay closed until the specified morning opening time or until the end of the blocked time range - whichever is later.
 - Whether a cover actually moves also depends on **Daytime Control Mode** on the integration device page. Passive moves only covers at an integration-owned position; Active can move every eligible cover; Off suppresses normal daytime movement.
+- While **Close covers in the evening** (see below) is `Off`, all other evening closure and morning opening settings are hidden. Settings that don't apply to the selected mode are hidden, too. Hidden settings keep their values.
 
 **Evening closure settings:**
 
@@ -240,7 +243,7 @@ The same covers become eligible to reopen in the morning if normal automation pe
     - The integration creates an additional entity that receives the closing time.
     - This entity is fully managed, i.e., it's deleted again if the mode is changed away from `external`.
     - If this entity has no valid time, the integration cannot determine when to close the covers, so they stay open.
-- **Evening closure: time:** Depending on the selected mode: delay after sunset, or fixed time of day. This setting is ignored if `Evening closure: mode` is `external`.
+- **Evening closure: time:** Depending on the selected mode: delay after sunset, or fixed time of day. Not shown in the mode `external`.
 - **Evening closure: limit to an earliest time:** When enabled, covers close no earlier than `Evening closure: earliest time`, even if the time calculated from sunset is earlier. Only shown in the modes before and after sunset. Example: close 15 minutes after sunset, but not before 6:00 pm.
 - **Evening closure: earliest time:** Earliest time of day for evening closure. Only shown if the limit is enabled.
 - **Evening closure: limit to a latest time:** When enabled, covers close no later than `Evening closure: latest time`, even if the time calculated from sunset is later. Only shown in the modes before and after sunset. Example: close 15 minutes after sunset, but no later than 9:30 pm.
@@ -257,7 +260,7 @@ The same covers become eligible to reopen in the morning if normal automation pe
     - The integration creates an additional entity that receives the opening time.
     - This entity is fully managed, i.e., it's deleted again if the mode is changed away from `external`.
     - If this entity has no valid time, the integration cannot determine when to reopen the covers, so they stay closed.
-- **Morning opening: time:** Depending on the selected mode: delay after sunrise, or fixed time of day. This setting is ignored if `Morning opening: mode` is `external`.
+- **Morning opening: time:** Depending on the selected mode: delay after sunrise, or fixed time of day. Not shown in the mode `external`.
 - **Morning opening: limit to an earliest time:** When enabled, covers open no earlier than `Morning opening: earliest time`, even if the time calculated from sunrise is earlier. Only shown in the modes before and after sunrise. Example: open at sunrise, but not before 7:00 am. In summer, covers then stay closed until 7:00 am even if it's already light.
 - **Morning opening: earliest time:** Earliest time of day for morning opening. Only shown if the limit is enabled.
 - **Morning opening: limit to a latest time:** When enabled, covers open no later than `Morning opening: latest time`, even if the time calculated from sunrise is later. Only shown in the modes before and after sunrise. Example: open at sunrise, but no later than 7:30 am. In winter, covers then open at 7:30 am even if it's still dark.
