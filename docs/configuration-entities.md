@@ -101,7 +101,7 @@ Choose which covers normal daytime control may move. The following settings are 
 
 Examples:
 
-- If a cover is manually closed during the day, it won't be opened again in passive mode. That would only happen in active mode.
+- If a cover is manually closed during the day, normal daytime control won't open it again in passive mode, e.g., when heat protection ends. That would only happen in active mode. If the cover is configured for evening closure, evening closure takes it over in the evening, and it's opened the next morning.
 - Evening closure always takes over the covers it is configured for, also if they are already at their evening closure position (e.g., moved there manually) or are closed manually during the night while **Evening closure** is `Close and keep closed`. Such covers are opened in the morning in passive mode, too.
 
 ### Daytime Cover Position (External Control)
