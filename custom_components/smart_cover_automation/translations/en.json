@@ -167,8 +167,8 @@
                         "data_description": {
                             "automation_disabled_time_range": "When enabled, the automation will not run during the specified time range.",
                             "automation_disabled_time_range_mode": "Choose whether the blocked time range uses absolute configured times or is supplied by external entities.",
-                            "automation_disabled_time_range_start": "Start time of the period when the automation should be disabled. Ignored in external mode.",
-                            "automation_disabled_time_range_end": "End time of the period when the automation should be disabled. Ignored in external mode.",
+                            "automation_disabled_time_range_start": "Start time of the period when the automation should be disabled.",
+                            "automation_disabled_time_range_end": "End time of the period when the automation should be disabled.",
                             "automation_disabled_time_range_pre_close_enabled": "When enabled, covers are pre-closed at the beginning of the blocked time range if the next morning is forecast to be hot and sunny."
                         }
                     },
@@ -195,7 +195,7 @@
                         "data_description": {
                             "close_covers_after_sunset": "Off: covers are not closed in the evening. Close once: covers are closed in the evening and may be opened manually afterward. Close and keep closed: selected covers are closed again during the overnight evening-closure period if they are reopened. Manual override duration is respected. Lock mode takes precedence, so covers are only re-closed after lock mode is disabled.",
                             "close_covers_after_sunset_mode": "Choose whether evening closure happens before sunset, after sunset, uses an absolute time, or is supplied by an entity.",
-                            "close_covers_after_sunset_delay": "Depending on the selected mode: relative delay from sunset or fixed time of day. Ignored in external mode.",
+                            "close_covers_after_sunset_delay": "Depending on the selected mode: relative delay from sunset or fixed time of day.",
                             "close_covers_after_sunset_earliest_enabled": "When enabled, covers close no earlier than the earliest time, even if the time calculated from sunset is earlier. Only applies to the modes before and after sunset. If the latest time is also enabled, it takes precedence.",
                             "close_covers_after_sunset_earliest_time": "Earliest time of day for evening closure. Ignored unless the limit is enabled.",
                             "close_covers_after_sunset_latest_enabled": "When enabled, covers close no later than the latest time, even if the time calculated from sunset is later. Only applies to the modes before and after sunset.",
@@ -204,7 +204,7 @@
                             "close_covers_after_sunset_ignore_manual_override_duration": "When enabled, the evening closure can move selected covers even if a manual override pause is still active.",
                             "morning_opening": "When enabled, covers closed by evening closure are opened again in the morning. When disabled, they stay closed until moved manually; heat protection doesn't partially open them either.",
                             "morning_opening_mode": "Choose whether morning opening happens before sunrise, after sunrise, uses an absolute time, or is supplied by an entity.",
-                            "morning_opening_time": "Depending on the selected mode: relative delay from sunrise or fixed time of day. Ignored in external mode.",
+                            "morning_opening_time": "Depending on the selected mode: relative delay from sunrise or fixed time of day.",
                             "morning_opening_earliest_enabled": "When enabled, covers open no earlier than the earliest time, even if the time calculated from sunrise is earlier. Only applies to the modes before and after sunrise. If the latest time is also enabled, it takes precedence.",
                             "morning_opening_earliest_time": "Earliest time of day for morning opening. Ignored unless the limit is enabled.",
                             "morning_opening_latest_enabled": "When enabled, covers open no later than the latest time, even if the time calculated from sunrise is later. Only applies to the modes before and after sunrise.",

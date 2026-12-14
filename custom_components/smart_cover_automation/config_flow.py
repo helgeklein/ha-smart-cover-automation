@@ -1099,13 +1099,17 @@ class FlowHelper:
             )
         ] = selector.BooleanSelector()
 
+        # The other settings are only shown while the blocked time range is enabled
+        time_range_enabled = FlowHelper._visible_if_enabled(ConfKeys.AUTOMATION_DISABLED_TIME_RANGE)
+
         blocked_time_range_mode_options = [
             selector.SelectOptionDict(value=mode.value, label=mode.value) for mode in const.BlockedTimeRangeMode
         ]
         time_range_schema_dict[
-            vol.Required(
+            data_entry_flow.Required(
                 ConfKeys.AUTOMATION_DISABLED_TIME_RANGE_MODE.value,
                 default=resolved_settings.automation_disabled_time_range_mode,
+                visible=time_range_enabled,
             )
         ] = selector.SelectSelector(
             selector.SelectSelectorConfig(
@@ -1115,26 +1119,37 @@ class FlowHelper:
             )
         )
 
+        # Start and end times are only used in the fixed time mode, not when supplied externally.
+        # While the blocked time range is disabled, its mode field is hidden and counts as empty,
+        # so these are hidden, too.
+        time_range_fixed_time = FlowHelper._visible_if_in(
+            ConfKeys.AUTOMATION_DISABLED_TIME_RANGE_MODE,
+            [mode for mode in const.BlockedTimeRangeMode if mode != const.BlockedTimeRangeMode.EXTERNAL],
+        )
+
         # Start time for disabling the automation
         time_range_schema_dict[
-            vol.Required(
+            data_entry_flow.Required(
                 ConfKeys.AUTOMATION_DISABLED_TIME_RANGE_START.value,
                 default=resolved_settings.automation_disabled_time_range_start,
+                visible=time_range_fixed_time,
             )
         ] = selector.TimeSelector()
 
         # End time for disabling the automation
         time_range_schema_dict[
-            vol.Required(
+            data_entry_flow.Required(
                 ConfKeys.AUTOMATION_DISABLED_TIME_RANGE_END.value,
                 default=resolved_settings.automation_disabled_time_range_end,
+                visible=time_range_fixed_time,
             )
         ] = selector.TimeSelector()
 
         time_range_schema_dict[
-            vol.Required(
+            data_entry_flow.Required(
                 ConfKeys.AUTOMATION_DISABLED_TIME_RANGE_PRE_CLOSE_ENABLED.value,
                 default=resolved_settings.automation_disabled_time_range_pre_close_enabled,
+                visible=time_range_enabled,
             )
         ] = selector.BooleanSelector()
 
@@ -1164,12 +1179,20 @@ class FlowHelper:
             )
         )
 
-        # Evening closure mode: after_sunset or fixed_time
+        # All other evening closure and morning opening settings are only shown while evening closure is on.
+        # Fields that depend on a hidden field are hidden, too: a hidden field counts as empty.
+        evening_closure_on = FlowHelper._visible_if_in(
+            ConfKeys.EVENING_CLOSURE,
+            [value for value in const.EveningClosureControl if value != const.EveningClosureControl.OFF],
+        )
+
+        # Evening closure mode: relative to sunset, fixed time, or external entity
         evening_closure_mode_options = [selector.SelectOptionDict(value=mode.value, label=mode.value) for mode in const.EveningClosureMode]
         evening_closure_schema_dict[
-            vol.Required(
+            data_entry_flow.Required(
                 ConfKeys.EVENING_CLOSURE_MODE.value,
                 default=resolved_settings.evening_closure_mode,
+                visible=evening_closure_on,
             )
         ] = selector.SelectSelector(
             selector.SelectSelectorConfig(
@@ -1179,11 +1202,15 @@ class FlowHelper:
             )
         )
 
-        # Evening closure: time value (delay after sunset or fixed time of day)
+        # Evening closure: time value (delay relative to sunset or fixed time of day), not used in the external mode
         evening_closure_schema_dict[
-            vol.Required(
+            data_entry_flow.Required(
                 ConfKeys.EVENING_CLOSURE_TIME.value,
                 default=resolved_settings.evening_closure_time,
+                visible=FlowHelper._visible_if_in(
+                    ConfKeys.EVENING_CLOSURE_MODE,
+                    [mode for mode in const.EveningClosureMode if mode != const.EveningClosureMode.EXTERNAL],
+                ),
             )
         ] = selector.TimeSelector()
 
@@ -1211,9 +1238,10 @@ class FlowHelper:
 
         # Morning opening: on/off. Mode, time and time limits are only shown while it is on.
         evening_closure_schema_dict[
-            vol.Required(
+            data_entry_flow.Required(
                 ConfKeys.MORNING_OPENING_ENABLED.value,
                 default=resolved_settings.morning_opening_enabled,
+                visible=evening_closure_on,
             )
         ] = selector.BooleanSelector()
         morning_opening_on = FlowHelper._visible_if_enabled(ConfKeys.MORNING_OPENING_ENABLED)
@@ -1234,12 +1262,16 @@ class FlowHelper:
             )
         )
 
-        # Morning opening: delay after sunrise or absolute time of day.
+        # Morning opening: delay relative to sunrise or absolute time of day, not used in the external mode.
+        # While morning opening is off, its mode field is hidden and counts as empty, so this is hidden, too.
         evening_closure_schema_dict[
             data_entry_flow.Required(
                 ConfKeys.MORNING_OPENING_TIME.value,
                 default=resolved_settings.morning_opening_time,
-                visible=morning_opening_on,
+                visible=FlowHelper._visible_if_in(
+                    ConfKeys.MORNING_OPENING_MODE,
+                    [mode for mode in const.MorningOpeningMode if mode != const.MorningOpeningMode.EXTERNAL],
+                ),
             )
         ] = selector.TimeSelector()
 
@@ -1268,9 +1300,10 @@ class FlowHelper:
 
         # Evening closure: cover list
         evening_closure_schema_dict[
-            vol.Required(
+            data_entry_flow.Required(
                 ConfKeys.EVENING_CLOSURE_COVER_LIST.value,
                 default=list(resolved_settings.evening_closure_cover_list),
+                visible=evening_closure_on,
             )
         ] = selector.EntitySelector(
             selector.EntitySelectorConfig(
@@ -1282,9 +1315,10 @@ class FlowHelper:
 
         # Ignore manual override during evening closure if requested
         evening_closure_schema_dict[
-            vol.Required(
+            data_entry_flow.Required(
                 ConfKeys.EVENING_CLOSURE_IGNORE_MANUAL_OVERRIDE_DURATION.value,
                 default=resolved_settings.evening_closure_ignore_manual_override_duration,
+                visible=evening_closure_on,
             )
         ] = selector.BooleanSelector()
 

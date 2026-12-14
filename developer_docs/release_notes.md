@@ -1,3 +1,9 @@
+# Unreleased
+
+## Notable Changes
+
+- Configuration wizard, step 7: settings that don't apply are hidden. The settings of the blocked time range are only shown while it is enabled; its start and end times only in the fixed time mode. All other evening closure and morning opening settings are only shown while evening closure is on. The evening closure and morning opening times are hidden in the external modes. Hidden settings keep their values.
+
 # v8.0
 
 ## Requirements

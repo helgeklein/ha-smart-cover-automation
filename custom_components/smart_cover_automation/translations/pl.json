@@ -167,8 +167,8 @@
                         "data_description": {
                             "automation_disabled_time_range": "Po włączeniu automatyzacja nie będzie działać w podanym przedziale czasowym.",
                             "automation_disabled_time_range_mode": "Wybierz, czy zablokowany przedział czasu używa skonfigurowanych godzin absolutnych, czy jest dostarczany przez zewnętrzne encje.",
-                            "automation_disabled_time_range_start": "Czas rozpoczęcia okresu, w którym automatyzacja ma być wyłączona. Ignorowane w trybie zewnętrznym.",
-                            "automation_disabled_time_range_end": "Czas zakończenia okresu, w którym automatyzacja ma być wyłączona. Ignorowane w trybie zewnętrznym.",
+                            "automation_disabled_time_range_start": "Czas rozpoczęcia okresu, w którym automatyzacja ma być wyłączona.",
+                            "automation_disabled_time_range_end": "Czas zakończenia okresu, w którym automatyzacja ma być wyłączona.",
                             "automation_disabled_time_range_pre_close_enabled": "Po włączeniu osłony są wstępnie zamykane na początku zablokowanego przedziału czasu, jeśli następny poranek ma być gorący i słoneczny."
                         }
                     },
@@ -195,7 +195,7 @@
                         "data_description": {
                             "close_covers_after_sunset": "Wyłączona: rolety nie są zamykane wieczorem. Zamknij raz: rolety są zamykane wieczorem i można je potem otworzyć ręcznie. Zamknij i utrzymuj zamknięte: wybrane rolety zostaną ponownie zamknięte podczas nocnego okresu wieczornego zamykania, jeśli zostaną ponownie otwarte. Czas ręcznego nadpisania jest respektowany. Tryb blokady ma pierwszeństwo, więc rolety zostaną ponownie zamknięte dopiero po wyłączeniu trybu blokady.",
                             "close_covers_after_sunset_mode": "Wybierz, czy zamykanie wieczorne ma następować przed zachodem słońca, po zachodzie słońca, o stałej godzinie czy być dostarczane przez encję.",
-                            "close_covers_after_sunset_delay": "W zależności od wybranego trybu: względne opóźnienie względem zachodu słońca lub stała godzina. Ignorowane w trybie zewnętrznym.",
+                            "close_covers_after_sunset_delay": "W zależności od wybranego trybu: względne opóźnienie względem zachodu słońca lub stała godzina.",
                             "close_covers_after_sunset_earliest_enabled": "Po włączeniu osłony zamykają się nie wcześniej niż o podanej godzinie, nawet jeśli czas obliczony na podstawie zachodu słońca jest wcześniejszy. Dotyczy tylko trybów przed i po zachodzie słońca. Jeśli włączona jest też najpóźniejsza godzina, ma ona pierwszeństwo.",
                             "close_covers_after_sunset_earliest_time": "Najwcześniejsza godzina zamykania wieczornego. Ignorowana, jeśli ograniczenie nie jest włączone.",
                             "close_covers_after_sunset_latest_enabled": "Po włączeniu osłony zamykają się najpóźniej o podanej godzinie, nawet jeśli czas obliczony na podstawie zachodu słońca jest późniejszy. Dotyczy tylko trybów przed i po zachodzie słońca.",
@@ -204,7 +204,7 @@
                             "close_covers_after_sunset_ignore_manual_override_duration": "Po włączeniu zamykanie wieczorne może poruszyć wybrane rolety, nawet jeśli nadal trwa pauza po ręcznym nadpisaniu.",
                             "morning_opening": "Po włączeniu rolety zamknięte przez zamykanie wieczorne są rano ponownie otwierane. Po wyłączeniu pozostają zamknięte, dopóki nie zostaną przesunięte ręcznie; ochrona przed upałem również ich częściowo nie otwiera.",
                             "morning_opening_mode": "Wybierz, czy poranne otwieranie ma następować przed wschodem słońca, po wschodzie słońca, o stałej godzinie czy być dostarczane przez encję.",
-                            "morning_opening_time": "W zależności od wybranego trybu: względne opóźnienie względem wschodu słońca lub stała godzina dnia. Ignorowane w trybie zewnętrznym.",
+                            "morning_opening_time": "W zależności od wybranego trybu: względne opóźnienie względem wschodu słońca lub stała godzina dnia.",
                             "morning_opening_earliest_enabled": "Po włączeniu osłony otwierają się nie wcześniej niż o podanej godzinie, nawet jeśli czas obliczony na podstawie wschodu słońca jest wcześniejszy. Dotyczy tylko trybów przed i po wschodzie słońca. Jeśli włączona jest też najpóźniejsza godzina, ma ona pierwszeństwo.",
                             "morning_opening_earliest_time": "Najwcześniejsza godzina porannego otwierania. Ignorowana, jeśli ograniczenie nie jest włączone.",
                             "morning_opening_latest_enabled": "Po włączeniu osłony otwierają się najpóźniej o podanej godzinie, nawet jeśli czas obliczony na podstawie wschodu słońca jest późniejszy. Dotyczy tylko trybów przed i po wschodzie słońca.",
