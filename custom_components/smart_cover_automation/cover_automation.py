@@ -382,6 +382,7 @@ class CoverAutomation:
         movement_decision = self._calculate_movement_decision(sensor_data, sun_hitting, current_pos)
         cover_state.pos_target_desired = movement_decision.desired_position
         cover_state.lockout_protection = movement_decision.lockout_protection_active
+        self._claim_evening_closure_without_movement(movement_decision, current_pos)
 
         if not _requires_execution_plan(movement_decision):
             managed_state = self._cover_pos_history_mgr.get_automation_managed_state(self.entity_id)
@@ -1604,12 +1605,25 @@ class CoverAutomation:
 
         This applies to the closing trigger and to the "keep closed" hold cycles: evening
         closure always takes over, also for a cover the user closed manually during the night.
+
+        This runs during evaluation, not during the (possibly staggered) plan execution: a
+        queued plan can be canceled by the next evaluation before it runs, e.g., after the
+        one-shot evening closure trigger, and the cover would then remain unowned.
         """
 
         if decision.direction != MovementDirection.CLOSING or decision.control_reason not in (
             MovementControlReason.EVENING_CLOSURE,
             MovementControlReason.EVENING_CLOSURE_HOLD,
         ):
+            return
+
+        # A cover that is going to move is claimed when the movement is executed.
+        if self._is_cover_move_required(current_pos, decision.desired_position):
+            return
+
+        # A fully open cover was never closed, e.g., with an evening closure position of 100%.
+        # Claiming it would keep it from being reopened after a later heat protection closure.
+        if current_pos >= const.COVER_POS_FULLY_OPEN:
             return
 
         self._cover_pos_history_mgr.set_automation_managed_state(
@@ -1663,13 +1677,11 @@ class CoverAutomation:
         if desired_pos == current_pos:
             if _completes_automation_managed_reopen(decision, managed_state):
                 self._clear_completed_reopen_ownership()
-            self._claim_evening_closure_without_movement(decision, current_pos)
             return False, None, "No movement needed"
 
         if abs(desired_pos - current_pos) < self.resolved.covers_min_position_delta:
             if _completes_automation_managed_reopen(decision, managed_state):
                 self._clear_completed_reopen_ownership()
-            self._claim_evening_closure_without_movement(decision, current_pos)
             return False, None, "Skipped minor adjustment"
 
         # With morning opening off, heat protection may close an evening-closed cover further. The

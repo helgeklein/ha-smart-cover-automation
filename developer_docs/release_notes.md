@@ -2,7 +2,7 @@
 
 ## Bugfixes
 
-- Covers that were already at their evening closure position (e.g., moved there manually during the day, or closed manually during the night with **Close and keep closed**) were not reopened in the morning in passive daytime control mode. Evening closure now always takes over these covers.
+- Covers that were already at their evening closure position (e.g., moved there manually during the day, or closed manually during the night with **Close and keep closed**) were not reopened in the morning in passive daytime control mode. Evening closure now takes over these covers, unless a manual override pause or lockout protection blocks it. Note: with **Morning opening** off, these covers now stay closed in the morning, in active daytime control mode, too.
 
 # v8.0
 
