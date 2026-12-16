@@ -167,8 +167,8 @@
                         "data_description": {
                             "automation_disabled_time_range": "Wenn aktiviert, läuft die Automatisierung im angegebenen Zeitraum nicht.",
                             "automation_disabled_time_range_mode": "Wählen Sie, ob der blockierte Zeitraum feste absolute Uhrzeiten verwendet oder von externen Entitäten geliefert wird.",
-                            "automation_disabled_time_range_start": "Startzeit des Zeitraums, in dem die Automatisierung deaktiviert sein soll. Wird im externen Modus ignoriert.",
-                            "automation_disabled_time_range_end": "Endzeit des Zeitraums, in dem die Automatisierung deaktiviert sein soll. Wird im externen Modus ignoriert.",
+                            "automation_disabled_time_range_start": "Startzeit des Zeitraums, in dem die Automatisierung deaktiviert sein soll.",
+                            "automation_disabled_time_range_end": "Endzeit des Zeitraums, in dem die Automatisierung deaktiviert sein soll.",
                             "automation_disabled_time_range_pre_close_enabled": "Wenn aktiviert, werden Rollläden zu Beginn des blockierten Zeitraums vorab geschlossen, wenn der nächste Morgen heiß und sonnig vorhergesagt ist."
                         }
                     },
@@ -195,7 +195,7 @@
                         "data_description": {
                             "close_covers_after_sunset": "Aus: Die Rollläden werden abends nicht geschlossen. Einmal schließen: Die Rollläden werden abends geschlossen und können danach manuell geöffnet werden. Schließen und geschlossen halten: Ausgewählte Rollläden werden während der nächtlichen Abendschließphase erneut geschlossen, wenn sie wieder geöffnet werden. Die Dauer der manuellen Übersteuerung wird berücksichtigt. Der Sperrmodus hat Vorrang, daher werden Rollläden erst erneut geschlossen, nachdem der Sperrmodus deaktiviert wurde.",
                             "close_covers_after_sunset_mode": "Wählen Sie, ob das Abendschließen vor Sonnenuntergang, nach Sonnenuntergang, zu einer festen Uhrzeit oder über eine Entität erfolgt.",
-                            "close_covers_after_sunset_delay": "Je nach gewähltem Modus: relative Verzögerung zum Sonnenuntergang oder feste Uhrzeit. Im externen Modus ignoriert.",
+                            "close_covers_after_sunset_delay": "Je nach gewähltem Modus: relative Verzögerung zum Sonnenuntergang oder feste Uhrzeit.",
                             "close_covers_after_sunset_earliest_enabled": "Wenn aktiviert, schließen die Rollläden frühestens zur angegebenen Uhrzeit, auch wenn die aus dem Sonnenuntergang berechnete Zeit früher liegt. Gilt nur für die Modi vor und nach Sonnenuntergang. Ist auch die späteste Uhrzeit aktiviert, hat diese Vorrang.",
                             "close_covers_after_sunset_earliest_time": "Früheste Uhrzeit für das Abendschließen. Wird ignoriert, wenn die Begrenzung nicht aktiviert ist.",
                             "close_covers_after_sunset_latest_enabled": "Wenn aktiviert, schließen die Rollläden spätestens zur angegebenen Uhrzeit, auch wenn die aus dem Sonnenuntergang berechnete Zeit später liegt. Gilt nur für die Modi vor und nach Sonnenuntergang.",
@@ -204,7 +204,7 @@
                             "close_covers_after_sunset_ignore_manual_override_duration": "Wenn aktiviert, darf das Abendschließen ausgewählte Rollläden trotz aktiver Pause durch manuelle Übersteuerung bewegen.",
                             "morning_opening": "Wenn aktiviert, werden die durch das Abendschließen geschlossenen Rollläden morgens wieder geöffnet. Wenn deaktiviert, bleiben sie geschlossen, bis sie manuell bewegt werden; auch der Hitzeschutz öffnet sie nicht teilweise.",
                             "morning_opening_mode": "Wählen Sie, ob das morgendliche Öffnen vor Sonnenaufgang, nach Sonnenaufgang, zu einer festen Uhrzeit oder über eine Entität erfolgt.",
-                            "morning_opening_time": "Je nach gewähltem Modus: relative Verzögerung zum Sonnenaufgang oder feste Uhrzeit. Im externen Modus ignoriert.",
+                            "morning_opening_time": "Je nach gewähltem Modus: relative Verzögerung zum Sonnenaufgang oder feste Uhrzeit.",
                             "morning_opening_earliest_enabled": "Wenn aktiviert, öffnen die Rollläden frühestens zur angegebenen Uhrzeit, auch wenn die aus dem Sonnenaufgang berechnete Zeit früher liegt. Gilt nur für die Modi vor und nach Sonnenaufgang. Ist auch die späteste Uhrzeit aktiviert, hat diese Vorrang.",
                             "morning_opening_earliest_time": "Früheste Uhrzeit für das morgendliche Öffnen. Wird ignoriert, wenn die Begrenzung nicht aktiviert ist.",
                             "morning_opening_latest_enabled": "Wenn aktiviert, öffnen die Rollläden spätestens zur angegebenen Uhrzeit, auch wenn die aus dem Sonnenaufgang berechnete Zeit später liegt. Gilt nur für die Modi vor und nach Sonnenaufgang.",

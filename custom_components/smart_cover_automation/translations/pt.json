@@ -167,8 +167,8 @@
                         "data_description": {
                             "automation_disabled_time_range": "Quando ativada, a automação não será executada durante o intervalo de tempo especificado.",
                             "automation_disabled_time_range_mode": "Escolha se o intervalo bloqueado usa horas absolutas configuradas ou é fornecido por entidades externas.",
-                            "automation_disabled_time_range_start": "Hora de início do período em que a automação deve ser desativada. Ignorada no modo externo.",
-                            "automation_disabled_time_range_end": "Hora de fim do período em que a automação deve ser desativada. Ignorada no modo externo.",
+                            "automation_disabled_time_range_start": "Hora de início do período em que a automação deve ser desativada.",
+                            "automation_disabled_time_range_end": "Hora de fim do período em que a automação deve ser desativada.",
                             "automation_disabled_time_range_pre_close_enabled": "Quando ativada, as coberturas são pré-fechadas no início do intervalo bloqueado se a manhã seguinte estiver prevista como quente e ensolarada."
                         }
                     },
@@ -195,7 +195,7 @@
                         "data_description": {
                             "close_covers_after_sunset": "Desativado: as persianas não são fechadas ao anoitecer. Fechar uma vez: as persianas são fechadas ao anoitecer e podem depois ser abertas manualmente. Fechar e manter fechado: as persianas selecionadas voltam a fechar durante o período noturno de fecho ao entardecer se forem reabertas. A duração da sobreposição manual é respeitada. O modo de bloqueio tem prioridade, por isso as persianas só voltam a fechar depois de o modo de bloqueio ser desativado.",
                             "close_covers_after_sunset_mode": "Escolha se o fecho ao entardecer acontece antes do pôr do sol, depois do pôr do sol, a uma hora fixa ou é fornecido por uma entidade.",
-                            "close_covers_after_sunset_delay": "Consoante o modo selecionado: atraso relativo em relação ao pôr do sol ou hora fixa do dia. Ignorado no modo externo.",
+                            "close_covers_after_sunset_delay": "Consoante o modo selecionado: atraso relativo em relação ao pôr do sol ou hora fixa do dia.",
                             "close_covers_after_sunset_earliest_enabled": "Se ativado, as coberturas fecham não antes da hora mínima, mesmo que a hora calculada a partir do pôr do sol seja anterior. Aplica-se apenas aos modos antes e depois do pôr do sol. Se a hora máxima também estiver ativada, esta tem prioridade.",
                             "close_covers_after_sunset_earliest_time": "Hora mínima do fecho ao entardecer. Ignorada se o limite não estiver ativado.",
                             "close_covers_after_sunset_latest_enabled": "Se ativado, as coberturas fecham o mais tardar à hora máxima, mesmo que a hora calculada a partir do pôr do sol seja posterior. Aplica-se apenas aos modos antes e depois do pôr do sol.",
@@ -204,7 +204,7 @@
                             "close_covers_after_sunset_ignore_manual_override_duration": "Quando ativada, o fecho ao entardecer pode mover as persianas selecionadas mesmo que uma pausa por controlo manual ainda esteja ativa.",
                             "morning_opening": "Quando ativada, as persianas fechadas pelo fecho ao entardecer voltam a abrir de manhã. Quando desativada, permanecem fechadas até serem movidas manualmente; a proteção contra o calor também não as abre parcialmente.",
                             "morning_opening_mode": "Escolha se a abertura matinal acontece antes do nascer do sol, depois do nascer do sol, a uma hora fixa ou é fornecida por uma entidade.",
-                            "morning_opening_time": "Consoante o modo selecionado: atraso relativo em relação ao nascer do sol ou hora fixa do dia. Ignorado no modo externo.",
+                            "morning_opening_time": "Consoante o modo selecionado: atraso relativo em relação ao nascer do sol ou hora fixa do dia.",
                             "morning_opening_earliest_enabled": "Se ativado, as coberturas abrem não antes da hora mínima, mesmo que a hora calculada a partir do nascer do sol seja anterior. Aplica-se apenas aos modos antes e depois do nascer do sol. Se a hora máxima também estiver ativada, esta tem prioridade.",
                             "morning_opening_earliest_time": "Hora mínima da abertura matinal. Ignorada se o limite não estiver ativado.",
                             "morning_opening_latest_enabled": "Se ativado, as coberturas abrem o mais tardar à hora máxima, mesmo que a hora calculada a partir do nascer do sol seja posterior. Aplica-se apenas aos modos antes e depois do nascer do sol.",

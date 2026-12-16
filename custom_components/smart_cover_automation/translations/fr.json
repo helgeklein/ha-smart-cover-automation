@@ -167,8 +167,8 @@
                         "data_description": {
                             "automation_disabled_time_range": "Lorsque cette option est activée, l'automatisation ne fonctionne pas pendant la plage horaire indiquée.",
                             "automation_disabled_time_range_mode": "Choisissez si la plage bloquée utilise des heures absolues configurées ou est fournie par des entités externes.",
-                            "automation_disabled_time_range_start": "Heure de début de la période pendant laquelle l'automatisation doit être désactivée. Ignorée en mode externe.",
-                            "automation_disabled_time_range_end": "Heure de fin de la période pendant laquelle l'automatisation doit être désactivée. Ignorée en mode externe.",
+                            "automation_disabled_time_range_start": "Heure de début de la période pendant laquelle l'automatisation doit être désactivée.",
+                            "automation_disabled_time_range_end": "Heure de fin de la période pendant laquelle l'automatisation doit être désactivée.",
                             "automation_disabled_time_range_pre_close_enabled": "Lorsque cette option est activée, les protections sont pré-fermées au début de la plage bloquée si le lendemain matin doit être chaud et ensoleillé."
                         }
                     },
@@ -195,7 +195,7 @@
                         "data_description": {
                             "close_covers_after_sunset": "Désactivé : les volets ne sont pas fermés le soir. Fermer une fois : les volets sont fermés le soir et peuvent ensuite être ouverts manuellement. Fermer et garder fermé : les volets sélectionnés sont refermés pendant la période nocturne de fermeture du soir s'ils sont rouverts. La durée de la commande manuelle est respectée. Le mode verrouillage est prioritaire, donc les volets ne sont refermés qu'après sa désactivation.",
                             "close_covers_after_sunset_mode": "Choisissez si la fermeture du soir se fait avant le coucher du soleil, après le coucher du soleil, à heure fixe ou via une entité.",
-                            "close_covers_after_sunset_delay": "Selon le mode choisi : délai relatif par rapport au coucher du soleil ou heure fixe. Ignoré en mode externe.",
+                            "close_covers_after_sunset_delay": "Selon le mode choisi : délai relatif par rapport au coucher du soleil ou heure fixe.",
                             "close_covers_after_sunset_earliest_enabled": "Si activé, les volets se ferment au plus tôt à l'heure minimale, même si l'heure calculée à partir du coucher du soleil est plus précoce. S'applique uniquement aux modes avant et après le coucher du soleil. Si l'heure maximale est également activée, elle est prioritaire.",
                             "close_covers_after_sunset_earliest_time": "Heure minimale de la fermeture du soir. Ignorée si la limite n'est pas activée.",
                             "close_covers_after_sunset_latest_enabled": "Si activé, les volets se ferment au plus tard à l'heure maximale, même si l'heure calculée à partir du coucher du soleil est plus tardive. S'applique uniquement aux modes avant et après le coucher du soleil.",
@@ -204,7 +204,7 @@
                             "close_covers_after_sunset_ignore_manual_override_duration": "Lorsqu'elle est activée, la fermeture du soir peut déplacer les volets sélectionnés même si une pause due à une commande manuelle est encore active.",
                             "morning_opening": "Lorsqu'elle est activée, les volets fermés par la fermeture du soir sont rouverts le matin. Lorsqu'elle est désactivée, ils restent fermés jusqu'à ce qu'ils soient déplacés manuellement ; la protection contre la chaleur ne les ouvre pas non plus partiellement.",
                             "morning_opening_mode": "Choisissez si l'ouverture matinale se fait avant le lever du soleil, après le lever du soleil, à heure fixe ou via une entité.",
-                            "morning_opening_time": "Selon le mode choisi : délai relatif par rapport au lever du soleil ou heure fixe. Ignoré en mode externe.",
+                            "morning_opening_time": "Selon le mode choisi : délai relatif par rapport au lever du soleil ou heure fixe.",
                             "morning_opening_earliest_enabled": "Si activé, les volets s'ouvrent au plus tôt à l'heure minimale, même si l'heure calculée à partir du lever du soleil est plus précoce. S'applique uniquement aux modes avant et après le lever du soleil. Si l'heure maximale est également activée, elle est prioritaire.",
                             "morning_opening_earliest_time": "Heure minimale de l'ouverture matinale. Ignorée si la limite n'est pas activée.",
                             "morning_opening_latest_enabled": "Si activé, les volets s'ouvrent au plus tard à l'heure maximale, même si l'heure calculée à partir du lever du soleil est plus tardive. S'applique uniquement aux modes avant et après le lever du soleil.",

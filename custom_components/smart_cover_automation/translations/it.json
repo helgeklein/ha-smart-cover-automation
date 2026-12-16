@@ -167,8 +167,8 @@
                         "data_description": {
                             "automation_disabled_time_range": "Quando è attivata, l'automazione non viene eseguita durante l'intervallo specificato.",
                             "automation_disabled_time_range_mode": "Scegli se l'intervallo bloccato usa orari assoluti configurati o è fornito da entità esterne.",
-                            "automation_disabled_time_range_start": "Ora di inizio del periodo in cui l'automazione deve essere disattivata. Ignorata in modalità esterna.",
-                            "automation_disabled_time_range_end": "Ora di fine del periodo in cui l'automazione deve essere disattivata. Ignorata in modalità esterna.",
+                            "automation_disabled_time_range_start": "Ora di inizio del periodo in cui l'automazione deve essere disattivata.",
+                            "automation_disabled_time_range_end": "Ora di fine del periodo in cui l'automazione deve essere disattivata.",
                             "automation_disabled_time_range_pre_close_enabled": "Quando è attivata, le coperture vengono pre-chiuse all'inizio dell'intervallo bloccato se il mattino successivo è previsto caldo e soleggiato."
                         }
                     },
@@ -195,7 +195,7 @@
                         "data_description": {
                             "close_covers_after_sunset": "Disattivata: le tapparelle non vengono chiuse di sera. Chiudi una volta: le tapparelle vengono chiuse di sera e possono poi essere aperte manualmente. Chiudi e mantieni chiuso: le tapparelle selezionate vengono richiuse durante il periodo notturno di chiusura serale se vengono riaperte. La durata dell'override manuale viene rispettata. La modalità di blocco ha la precedenza, quindi le tapparelle vengono richiuse solo dopo che la modalità di blocco è stata disattivata.",
                             "close_covers_after_sunset_mode": "Scegli se la chiusura serale avviene prima del tramonto, dopo il tramonto, a un orario fisso oppure tramite un'entità.",
-                            "close_covers_after_sunset_delay": "A seconda della modalità scelta: ritardo relativo rispetto al tramonto oppure orario fisso. Ignorato in modalità esterna.",
+                            "close_covers_after_sunset_delay": "A seconda della modalità scelta: ritardo relativo rispetto al tramonto oppure orario fisso.",
                             "close_covers_after_sunset_earliest_enabled": "Se attivato, le coperture si chiudono non prima dell'orario minimo, anche se l'orario calcolato dal tramonto è precedente. Si applica solo alle modalità prima e dopo il tramonto. Se è attivato anche l'orario massimo, questo ha la precedenza.",
                             "close_covers_after_sunset_earliest_time": "Orario minimo per la chiusura serale. Ignorato se il limite non è attivato.",
                             "close_covers_after_sunset_latest_enabled": "Se attivato, le coperture si chiudono al più tardi all'orario massimo, anche se l'orario calcolato dal tramonto è successivo. Si applica solo alle modalità prima e dopo il tramonto.",
@@ -204,7 +204,7 @@
                             "close_covers_after_sunset_ignore_manual_override_duration": "Quando attivata, la chiusura serale può muovere le tapparelle selezionate anche se è ancora attiva una pausa dovuta all'override manuale.",
                             "morning_opening": "Quando attivata, le tapparelle chiuse dalla chiusura serale vengono riaperte al mattino. Quando disattivata, restano chiuse finché non vengono spostate manualmente; nemmeno la protezione dal calore le apre parzialmente.",
                             "morning_opening_mode": "Scegli se l'apertura mattutina avviene prima dell'alba, dopo l'alba, a un orario fisso oppure tramite un'entità.",
-                            "morning_opening_time": "A seconda della modalità scelta: ritardo relativo rispetto all'alba oppure orario fisso. Ignorato in modalità esterna.",
+                            "morning_opening_time": "A seconda della modalità scelta: ritardo relativo rispetto all'alba oppure orario fisso.",
                             "morning_opening_earliest_enabled": "Se attivato, le coperture si aprono non prima dell'orario minimo, anche se l'orario calcolato dall'alba è precedente. Si applica solo alle modalità prima e dopo l'alba. Se è attivato anche l'orario massimo, questo ha la precedenza.",
                             "morning_opening_earliest_time": "Orario minimo per l'apertura mattutina. Ignorato se il limite non è attivato.",
                             "morning_opening_latest_enabled": "Se attivato, le coperture si aprono al più tardi all'orario massimo, anche se l'orario calcolato dall'alba è successivo. Si applica solo alle modalità prima e dopo l'alba.",
