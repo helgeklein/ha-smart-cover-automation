@@ -3,6 +3,10 @@
 ## Bugfixes
 
 - Covers that were already at their evening closure position (e.g., moved there manually during the day, or closed manually during the night with **Close and keep closed**) were not reopened in the morning in passive daytime control mode. Evening closure now takes over these covers, unless a manual override pause or lockout protection blocks it. Note: with **Morning opening** off, these covers now stay closed in the morning, in active daytime control mode, too.
+- 
+## Notable Changes
+
+- Configuration wizard, step 7: settings that don't apply are hidden. The settings of the blocked time range are only shown while it is enabled; its start and end times only in the fixed time mode. All other evening closure and morning opening settings are only shown while evening closure is on. The evening closure and morning opening times are hidden in the external modes. Hidden settings keep their values.
 
 # v8.0
 

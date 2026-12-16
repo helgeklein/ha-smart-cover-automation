@@ -167,8 +167,8 @@
                         "data_description": {
                             "automation_disabled_time_range": "Cuando está activada, la automatización no se ejecutará durante el intervalo especificado.",
                             "automation_disabled_time_range_mode": "Elija si el intervalo bloqueado usa horas absolutas configuradas o lo proporcionan entidades externas.",
-                            "automation_disabled_time_range_start": "Hora de inicio del período en el que la automatización debe estar desactivada. Se ignora en modo externo.",
-                            "automation_disabled_time_range_end": "Hora de fin del período en el que la automatización debe estar desactivada. Se ignora en modo externo.",
+                            "automation_disabled_time_range_start": "Hora de inicio del período en el que la automatización debe estar desactivada.",
+                            "automation_disabled_time_range_end": "Hora de fin del período en el que la automatización debe estar desactivada.",
                             "automation_disabled_time_range_pre_close_enabled": "Cuando está activada, las cubiertas se pre-cierran al inicio del intervalo bloqueado si se prevé que la próxima mañana sea calurosa y soleada."
                         }
                     },
@@ -195,7 +195,7 @@
                         "data_description": {
                             "close_covers_after_sunset": "Desactivado: las persianas no se cierran por la noche. Cerrar una vez: las persianas se cierran por la noche y después se pueden abrir manualmente. Cerrar y mantener cerrado: las persianas seleccionadas se vuelven a cerrar durante el periodo nocturno de cierre al anochecer si se vuelven a abrir. Se respeta la duración de la anulación manual. El modo de bloqueo tiene prioridad, por lo que las persianas solo se vuelven a cerrar después de desactivar el modo de bloqueo.",
                             "close_covers_after_sunset_mode": "Elija si el cierre al anochecer ocurre antes de la puesta de sol, después de la puesta de sol, usa una hora fija o lo proporciona una entidad.",
-                            "close_covers_after_sunset_delay": "Según el modo seleccionado: retraso relativo respecto a la puesta de sol u hora fija del día. Se ignora en el modo externo.",
+                            "close_covers_after_sunset_delay": "Según el modo seleccionado: retraso relativo respecto a la puesta de sol u hora fija del día.",
                             "close_covers_after_sunset_earliest_enabled": "Si está activado, las cortinas se cierran como muy pronto a la hora mínima, aunque la hora calculada a partir de la puesta de sol sea anterior. Solo se aplica a los modos antes y después de la puesta de sol. Si la hora máxima también está activada, esta tiene prioridad.",
                             "close_covers_after_sunset_earliest_time": "Hora mínima del día para el cierre al anochecer. Se ignora si el límite no está activado.",
                             "close_covers_after_sunset_latest_enabled": "Si está activado, las cortinas se cierran como muy tarde a la hora máxima, aunque la hora calculada a partir de la puesta de sol sea posterior. Solo se aplica a los modos antes y después de la puesta de sol.",
@@ -204,7 +204,7 @@
                             "close_covers_after_sunset_ignore_manual_override_duration": "Cuando está activada, el cierre nocturno puede mover las persianas seleccionadas aunque siga activa una pausa por anulación manual.",
                             "morning_opening": "Cuando está activada, las persianas cerradas por el cierre al anochecer se vuelven a abrir por la mañana. Cuando está desactivada, permanecen cerradas hasta que se muevan manualmente; la protección contra el calor tampoco las abre parcialmente.",
                             "morning_opening_mode": "Elija si la apertura matutina ocurre antes del amanecer, después del amanecer, usa una hora fija o la proporciona una entidad.",
-                            "morning_opening_time": "Según el modo seleccionado: retraso relativo respecto al amanecer o una hora fija del día. Se ignora en el modo externo.",
+                            "morning_opening_time": "Según el modo seleccionado: retraso relativo respecto al amanecer o una hora fija del día.",
                             "morning_opening_earliest_enabled": "Si está activado, las cortinas se abren como muy pronto a la hora mínima, aunque la hora calculada a partir del amanecer sea anterior. Solo se aplica a los modos antes y después del amanecer. Si la hora máxima también está activada, esta tiene prioridad.",
                             "morning_opening_earliest_time": "Hora mínima del día para la apertura matutina. Se ignora si el límite no está activado.",
                             "morning_opening_latest_enabled": "Si está activado, las cortinas se abren como muy tarde a la hora máxima, aunque la hora calculada a partir del amanecer sea posterior. Solo se aplica a los modos antes y después del amanecer.",
