@@ -335,6 +335,104 @@ class TestIsCoverMoving:
         result = cover_automation._is_cover_moving(state)
         assert result is True
 
+    @pytest.mark.parametrize("moving_state", [STATE_OPENING, STATE_CLOSING])
+    def test_is_cover_moving_recent_movement(self, cover_automation, mock_logger, moving_state):
+        """A cover that started moving recently is skipped."""
+        state = MagicMock()
+        state.state = moving_state
+        state.last_changed = datetime.now(timezone.utc) - timedelta(seconds=30)
+
+        assert cover_automation._is_cover_moving(state) is True
+        mock_logger.warning.assert_not_called()
+
+    @pytest.mark.parametrize("moving_state", [STATE_OPENING, STATE_CLOSING])
+    def test_is_cover_moving_stuck_state_is_not_moving(self, cover_automation, mock_logger, moving_state):
+        """A cover reporting a moving state beyond the timeout is assumed stuck and processed.
+
+        Scenario: the cover's final state report got lost after it opened in the morning, so it
+        kept reporting "opening" for hours. Skipping it made a one-time evening closure miss it.
+        """
+        state = MagicMock()
+        state.state = moving_state
+        state.last_changed = datetime.now(timezone.utc) - const.COVER_MOVING_STUCK_TIMEOUT - timedelta(seconds=10)
+
+        assert cover_automation._is_cover_moving(state) is False
+        mock_logger.warning.assert_called_once()
+        assert "assuming the state is stuck" in mock_logger.warning.call_args[0][0]
+
+    def test_is_cover_moving_stuck_state_warns_only_in_first_cycle(self, cover_automation, mock_logger):
+        """After the first stuck cycle, the stuck state is only logged at debug level."""
+        state = MagicMock()
+        state.state = STATE_OPENING
+        state.last_changed = datetime.now(timezone.utc) - timedelta(hours=3)
+
+        assert cover_automation._is_cover_moving(state) is False
+        mock_logger.warning.assert_not_called()
+        assert any("assuming the state is stuck" in call[0][0] for call in mock_logger.debug.call_args_list)
+
+    def test_is_cover_moving_without_timestamp(self, cover_automation):
+        """Without a valid timestamp, a moving state is trusted."""
+        state = MagicMock()
+        state.state = STATE_OPENING
+        state.last_changed = None
+
+        assert cover_automation._is_cover_moving(state) is True
+
+    @pytest.mark.parametrize(
+        ("moving_duration", "expect_plan"),
+        [
+            (timedelta(seconds=30), False),  # Really moving: skipped
+            (timedelta(hours=3), True),  # Stuck in "opening": evening closure closes it
+        ],
+        ids=["moving", "stuck"],
+    )
+    async def test_evaluate_evening_closure_with_moving_state(
+        self,
+        mock_resolved_config,
+        basic_config,
+        mock_cover_pos_history_mgr,
+        mock_ha_interface,
+        mock_logger,
+        mock_state,
+        moving_duration,
+        expect_plan,
+    ):
+        """Evening closure skips a moving cover, but not one that is stuck in a moving state."""
+
+        mock_resolved_config.lock_mode = LockMode.UNLOCKED
+        mock_resolved_config.evening_closure_enabled = True
+        mock_resolved_config.evening_closure_cover_list = ("cover.test",)
+        mock_resolved_config.evening_closure_max_closure = 10
+        mock_state.state = STATE_OPENING
+        mock_state.last_changed = datetime.now(timezone.utc) - moving_duration
+        cover_automation = CoverAutomation(
+            entity_id="cover.test",
+            resolved=mock_resolved_config,
+            config=basic_config,
+            cover_pos_history_mgr=mock_cover_pos_history_mgr,
+            ha_interface=mock_ha_interface,
+            logger=mock_logger,
+        )
+        evening_sensor_data = make_sensor_data(
+            sun_azimuth=270.0,
+            sun_elevation=-5.0,
+            temp_max=20.0,
+            temp_hot=False,
+            weather_condition="cloudy",
+            weather_sunny=False,
+            evening_closure=True,
+            post_evening_closure=False,
+        )
+
+        _cover_state, plan, _ownership_debug_snapshot = await cover_automation.evaluate(mock_state, evening_sensor_data)
+
+        if expect_plan:
+            assert plan is not None
+            assert plan.decision.control_reason == MovementControlReason.EVENING_CLOSURE
+            assert plan.decision.desired_position == 10
+        else:
+            assert plan is None
+
 
 class TestGetCoverPosition:
     """Test _get_cover_position method."""
