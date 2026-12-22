@@ -109,6 +109,7 @@ class CoverPositionHistoryManager:
         "_manual_override_blocked",
         "_on_automation_managed_states_changed",
         "_recent_automation_actions",
+        "_stuck_moving_states_warned",
     )
 
     def __init__(
@@ -128,6 +129,8 @@ class CoverPositionHistoryManager:
         self._manual_override_blocked: set[str] = set()
         self._on_automation_managed_states_changed = on_automation_managed_states_changed
         self._recent_automation_actions: dict[str, RecentAutomationAction] = {}
+        # Per cover, the last_changed timestamp of the stuck moving state that was already warned about
+        self._stuck_moving_states_warned: dict[str, datetime] = {}
 
     def _notify_automation_managed_states_changed(self) -> None:
         """Persist automation-managed states when they change."""
@@ -422,6 +425,20 @@ class CoverPositionHistoryManager:
         """Return whether the cover was previously blocked by manual override."""
 
         return entity_id in self._manual_override_blocked
+
+    def register_stuck_moving_state(self, entity_id: str, last_changed: datetime) -> bool:
+        """Register a cover stuck in a moving state; return whether it's newly registered.
+
+        The stuck state is identified by its last_changed timestamp. This returns True only
+        the first time a given stuck state is registered, so a warning is logged once per
+        stuck state, independently of how often or when the cover is evaluated.
+        """
+
+        if self._stuck_moving_states_warned.get(entity_id) == last_changed:
+            return False
+
+        self._stuck_moving_states_warned[entity_id] = last_changed
+        return True
 
 
 def _movement_cause_for_legacy_reason_key(reason_key: str) -> AutomationMode | None:

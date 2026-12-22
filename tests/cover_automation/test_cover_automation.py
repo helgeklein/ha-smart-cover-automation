@@ -360,15 +360,45 @@ class TestIsCoverMoving:
         mock_logger.warning.assert_called_once()
         assert "assuming the state is stuck" in mock_logger.warning.call_args[0][0]
 
-    def test_is_cover_moving_stuck_state_warns_only_in_first_cycle(self, cover_automation, mock_logger):
-        """After the first stuck cycle, the stuck state is only logged at debug level."""
-        state = MagicMock()
-        state.state = STATE_OPENING
-        state.last_changed = datetime.now(timezone.utc) - timedelta(hours=3)
+    def test_is_cover_moving_stuck_state_warns_once_per_stuck_state(
+        self, mock_resolved_config, basic_config, mock_ha_interface, mock_logger
+    ):
+        """A stuck state is warned about once, independently of evaluation timing.
 
-        assert cover_automation._is_cover_moving(state) is False
-        mock_logger.warning.assert_not_called()
+        The first detection may happen long after the timeout, e.g., after a blocked time range,
+        and the cover may be evaluated several times per cycle. The warning state must also
+        survive CoverAutomation being recreated every cycle.
+        """
+        history_manager = CoverPositionHistoryManager()
+        stuck_since = datetime.now(timezone.utc) - timedelta(hours=3)
+
+        def is_moving(last_changed: datetime) -> bool:
+            state = MagicMock()
+            state.state = STATE_OPENING
+            state.last_changed = last_changed
+            # A new instance per evaluation, as in the automation engine
+            cover_automation = CoverAutomation(
+                entity_id="cover.test",
+                resolved=mock_resolved_config,
+                config=basic_config,
+                cover_pos_history_mgr=history_manager,
+                ha_interface=mock_ha_interface,
+                logger=mock_logger,
+            )
+            return cover_automation._is_cover_moving(state)
+
+        # First detection, hours after the timeout: warning
+        assert is_moving(stuck_since) is False
+        assert mock_logger.warning.call_count == 1
+
+        # Same stuck state again: debug only
+        assert is_moving(stuck_since) is False
+        assert mock_logger.warning.call_count == 1
         assert any("assuming the state is stuck" in call[0][0] for call in mock_logger.debug.call_args_list)
+
+        # A new stuck state (the state changed in between): warning again
+        assert is_moving(stuck_since + timedelta(minutes=30)) is False
+        assert mock_logger.warning.call_count == 2
 
     def test_is_cover_moving_without_timestamp(self, cover_automation):
         """Without a valid timestamp, a moving state is trusted."""
@@ -378,6 +408,11 @@ class TestIsCoverMoving:
 
         assert cover_automation._is_cover_moving(state) is True
 
+    @pytest.mark.parametrize(
+        "supported_features",
+        [CoverEntityFeature.SET_POSITION, CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE],
+        ids=["position", "binary"],
+    )
     @pytest.mark.parametrize(
         ("moving_duration", "expect_plan"),
         [
@@ -396,8 +431,12 @@ class TestIsCoverMoving:
         mock_state,
         moving_duration,
         expect_plan,
+        supported_features,
     ):
-        """Evening closure skips a moving cover, but not one that is stuck in a moving state."""
+        """Evening closure skips a moving cover, but not one that is stuck in a moving state.
+
+        This applies to covers with and without position support.
+        """
 
         mock_resolved_config.lock_mode = LockMode.UNLOCKED
         mock_resolved_config.evening_closure_enabled = True
@@ -405,6 +444,7 @@ class TestIsCoverMoving:
         mock_resolved_config.evening_closure_max_closure = 10
         mock_state.state = STATE_OPENING
         mock_state.last_changed = datetime.now(timezone.utc) - moving_duration
+        mock_state.attributes["supported_features"] = supported_features
         cover_automation = CoverAutomation(
             entity_id="cover.test",
             resolved=mock_resolved_config,
@@ -518,24 +558,30 @@ class TestGetCoverPosition:
         assert position == 0
 
     def test_get_cover_position_binary_cover_opening(self, cover_automation):
-        """Test binary cover in opening state (transitional)."""
+        """Binary cover stuck in opening state is assumed to be open.
+
+        A moving state only reaches position detection if the cover is stuck in it.
+        """
         state = MagicMock()
         state.state = STATE_OPENING
         features = 0
 
         success, position = cover_automation._get_cover_position(state, features)
-        assert success is False
-        assert position == 100  # Unknown state defaults to open
+        assert success is True
+        assert position == 100
 
     def test_get_cover_position_binary_cover_closing(self, cover_automation):
-        """Test binary cover in closing state (transitional)."""
+        """Binary cover stuck in closing state is assumed to be closed.
+
+        A moving state only reaches position detection if the cover is stuck in it.
+        """
         state = MagicMock()
         state.state = STATE_CLOSING
         features = 0
 
         success, position = cover_automation._get_cover_position(state, features)
-        assert success is False
-        assert position == 100
+        assert success is True
+        assert position == 0
 
     def test_get_cover_position_binary_cover_unknown_state(self, cover_automation):
         """Test binary cover with unknown state."""
