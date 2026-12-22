@@ -673,3 +673,18 @@ class TestAutomationClosedMarkers:
         manager.clear_recent_automation_action("cover.test")
 
         assert manager.get_recent_automation_action("cover.test") is None
+
+    def test_register_stuck_moving_state_once_per_stuck_state(self):
+        """A stuck moving state is newly registered once per cover and last_changed timestamp."""
+
+        manager = CoverPositionHistoryManager()
+        stuck_since = datetime(2026, 12, 21, 9, 0, 0, tzinfo=timezone.utc)
+        later_stuck_since = datetime(2026, 12, 21, 11, 0, 0, tzinfo=timezone.utc)
+
+        assert manager.register_stuck_moving_state("cover.test", stuck_since) is True
+        assert manager.register_stuck_moving_state("cover.test", stuck_since) is False
+        # Independent per cover
+        assert manager.register_stuck_moving_state("cover.other", stuck_since) is True
+        # A new stuck state of the same cover
+        assert manager.register_stuck_moving_state("cover.test", later_stuck_since) is True
+        assert manager.register_stuck_moving_state("cover.test", later_stuck_since) is False

@@ -546,18 +546,41 @@ class CoverAutomation:
     def _is_cover_moving(self, state: State) -> bool:
         """Check if cover is currently moving.
 
+        A cover that has been reporting opening/closing for longer than
+        COVER_MOVING_STUCK_TIMEOUT is assumed to be stuck in that state, e.g., because
+        the report of its final state got lost. It is treated as not moving, so the
+        automation doesn't skip it indefinitely (which would, e.g., make a one-time
+        evening closure miss the cover).
+
         Args:
             state: Cover state
-            cover_attrs: Dictionary to store cover attributes
 
         Returns:
             True if cover is moving, False otherwise
         """
 
-        is_moving = state.state.lower() in (STATE_OPENING, STATE_CLOSING)
-        if is_moving:
+        if state.state.lower() not in (STATE_OPENING, STATE_CLOSING):
+            return False
+
+        # Without a valid timestamp, we can't tell how long the cover has been moving
+        last_changed = state.last_changed
+        if not isinstance(last_changed, datetime):
             self._log_cover_msg("Cover is currently moving, skipping", const.LogSeverity.INFO)
-        return is_moving
+            return True
+
+        moving_duration = datetime.now(timezone.utc) - last_changed
+        if moving_duration < const.COVER_MOVING_STUCK_TIMEOUT:
+            self._log_cover_msg("Cover is currently moving, skipping", const.LogSeverity.INFO)
+            return True
+
+        # Warn only once per stuck state to avoid repeating the warning every cycle
+        first_detection = self._cover_pos_history_mgr.register_stuck_moving_state(self.entity_id, last_changed)
+        self._log_cover_msg(
+            f"Cover has been reporting '{state.state}' for {moving_duration.total_seconds() / 60:.0f} min; "
+            "assuming the state is stuck and processing the cover anyway. Check the cover's state reporting",
+            const.LogSeverity.WARNING if first_detection else const.LogSeverity.DEBUG,
+        )
+        return False
 
     #
     # _is_lockout_protection_active
@@ -706,11 +729,13 @@ class CoverAutomation:
                 self._log_cover_msg("Cover supports position but position attribute is missing or invalid", const.LogSeverity.INFO)
                 return False, const.COVER_POS_FULLY_OPEN
 
-        # Cover does not support position - infer from state
+        # Cover does not support position - infer from state.
+        # A moving state only gets here if the cover is stuck in it (see _is_cover_moving). It is
+        # then assumed to have reached the end position of the movement it reported.
         cover_state = state.state.lower() if state.state else None
-        if cover_state == STATE_CLOSED:
+        if cover_state in (STATE_CLOSED, STATE_CLOSING):
             return True, const.COVER_POS_FULLY_CLOSED
-        elif cover_state == STATE_OPEN:
+        elif cover_state in (STATE_OPEN, STATE_OPENING):
             return True, const.COVER_POS_FULLY_OPEN
         else:
             # Unknown state
