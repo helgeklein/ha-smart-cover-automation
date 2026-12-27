@@ -17,7 +17,10 @@ from custom_components.smart_cover_automation.const import (
     COVER_SFX_TILT_EXTERNAL_VALUE_DAY,
     COVER_SFX_TILT_EXTERNAL_VALUE_NIGHT,
     COVER_SFX_WEATHER_HOT_EXTERNAL_CONTROL,
+    DEFAULT_HEAT_PROTECTION_FORECAST_INFLUENCE,
     HA_OPTIONS,
+    HEAT_PROTECTION_FORECAST_INFLUENCE_MAX,
+    HEAT_PROTECTION_FORECAST_INFLUENCE_MIN,
     LEGACY_OPTION_KEY_TEMPERATURE_THRESHOLD,
     NUMBER_KEY_DAILY_MAX_TEMPERATURE_THRESHOLD,
     NUMBER_KEY_DAILY_MIN_TEMPERATURE_THRESHOLD,
@@ -42,6 +45,7 @@ from custom_components.smart_cover_automation.const import (
     TiltControl,
     TiltMode,
 )
+from custom_components.smart_cover_automation.heat_protection_forecast import is_finite_number
 
 T = TypeVar("T")
 
@@ -119,6 +123,9 @@ class ConfKeys(StrEnum):
     DAILY_MIN_TEMPERATURE_THRESHOLD = (
         "daily_min_temperature_threshold"  # Daily low temperature threshold at which heat protection can activate (°C).
     )
+    HEAT_PROTECTION_FORECAST_INFLUENCE = (
+        "heat_protection_forecast_influence"  # Influence (%) of the next days' forecast on the heat protection temperatures.
+    )
     SUN_AZIMUTH_TOLERANCE = "sun_azimuth_tolerance"  # Max angle difference (°) to consider sun hitting.
     SUN_ELEVATION_THRESHOLD = "sun_elevation_threshold"  # Min sun elevation to act (degrees).
     SUN_ELEVATION_MAX = "sun_elevation_max"  # Max sun elevation to act (degrees).
@@ -176,6 +183,20 @@ class _Converters:
     @staticmethod
     def to_float(v: Any) -> float:
         return float(v)
+
+    @staticmethod
+    def to_forecast_influence(v: Any) -> int:
+        """Convert a stored forecast influence to a whole percentage within the allowed range.
+
+        Raises ValueError for unusable values so that resolve() falls back to the default.
+        """
+        if not is_finite_number(v):
+            raise ValueError(f"Forecast influence is not a finite number: {v!r}")
+
+        if not HEAT_PROTECTION_FORECAST_INFLUENCE_MIN <= v <= HEAT_PROTECTION_FORECAST_INFLUENCE_MAX:
+            raise ValueError(f"Forecast influence is out of range: {v!r}")
+
+        return round(v)
 
     @staticmethod
     def to_str(v: Any) -> str:
@@ -326,6 +347,11 @@ CONF_SPECS: dict[ConfKeys, _ConfSpec[Any]] = {
     ConfKeys.SIMULATION_MODE: _ConfSpec(default=False, converter=_Converters.to_bool, runtime_configurable=True),
     ConfKeys.DAILY_MAX_TEMPERATURE_THRESHOLD: _ConfSpec(default=24.0, converter=_Converters.to_float, runtime_configurable=True),
     ConfKeys.DAILY_MIN_TEMPERATURE_THRESHOLD: _ConfSpec(default=13.0, converter=_Converters.to_float, runtime_configurable=True),
+    ConfKeys.HEAT_PROTECTION_FORECAST_INFLUENCE: _ConfSpec(
+        default=DEFAULT_HEAT_PROTECTION_FORECAST_INFLUENCE,
+        converter=_Converters.to_forecast_influence,
+        runtime_configurable=True,
+    ),
     ConfKeys.SUN_AZIMUTH_TOLERANCE: _ConfSpec(default=60, converter=_Converters.to_int, runtime_configurable=True),
     ConfKeys.SUN_ELEVATION_THRESHOLD: _ConfSpec(default=0.0, converter=_Converters.to_float, runtime_configurable=True),
     ConfKeys.SUN_ELEVATION_MAX: _ConfSpec(default=90.0, converter=_Converters.to_float, runtime_configurable=True),
@@ -496,6 +522,7 @@ class ResolvedConfig:
     simulation_mode: bool
     daily_max_temperature_threshold: float
     daily_min_temperature_threshold: float
+    heat_protection_forecast_influence: int
     sun_azimuth_tolerance: int
     sun_elevation_threshold: float
     sun_elevation_max: float

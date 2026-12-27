@@ -7,7 +7,7 @@ encapsulating all direct interactions with the HA core system.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
 from astral.sun import azimuth as astral_azimuth  # type: ignore[import-untyped]
@@ -36,6 +36,7 @@ from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
 from . import const
+from .heat_protection_forecast import DailyForecastBundle, DailyForecastRecord, is_finite_number
 from .log import Log
 
 get_astral_observer: Callable[[HomeAssistant], Any] | None = getattr(ha_sun, "get_astral_observer", None)
@@ -418,65 +419,58 @@ class HomeAssistantInterface:
         return entity.state
 
     #
-    # get_daily_temperature_extrema
+    # get_daily_forecast_bundle
     #
-    async def get_daily_temperature_extrema(self, entity_id: str) -> tuple[float, float | None]:
-        """Get today's forecasted maximum and minimum temperatures.
+    async def get_daily_forecast_bundle(self, entity_id: str, *, log_context: str | None = None) -> DailyForecastBundle:
+        """Get all dated daily forecast entries with a single forecast service call.
+
+        Missing fields or days are not reported here because only the caller knows which
+        days it needs.
 
         Args:
             entity_id: Entity ID of the weather entity
+            log_context: Optional context added to the forecast response's debug log message
 
         Returns:
-            Tuple of (daily_max_temperature, daily_min_temperature) in degrees Celsius.
-            The daily minimum temperature is None when the forecast low is unavailable.
+            The parsed forecast entries with temperatures in degrees Celsius
 
         Raises:
             WeatherEntityNotFoundError: If the weather entity doesn't exist
-            InvalidSensorReadingError: If the forecast maximum temperature is unavailable
+            InvalidSensorReadingError: If the forecast is unavailable or has no dated entries
         """
 
         state = self.hass.states.get(entity_id)
         if state is None:
             raise WeatherEntityNotFoundError(entity_id)
 
-        forecast_list = await self._get_forecast_list(entity_id)
+        forecast_list = await self._get_forecast_list(entity_id, log_context=log_context)
         if forecast_list is None:
-            raise InvalidSensorReadingError(entity_id, "Forecast temperature unavailable")
+            raise InvalidSensorReadingError(entity_id, "Forecast unavailable")
 
-        max_forecast_result = self._find_day_forecast(forecast_list, "max")
-        if max_forecast_result is None:
-            raise InvalidSensorReadingError(entity_id, "Forecast temperature unavailable")
+        entries_by_date: dict[date, tuple[DailyForecastRecord, ...]] = {}
+        for forecast in forecast_list:
+            if not isinstance(forecast, dict):
+                continue
 
-        applicable_day, max_day_forecast = max_forecast_result
-        max_temp = self._extract_max_temperature(max_day_forecast)
-        if max_temp is None:
-            self._logger.warning(
-                "Could not extract forecast maximum temperature from %s for %s. max=%s",
-                entity_id,
-                applicable_day,
-                max_temp,
+            forecast_date = self._extract_forecast_date(forecast)
+            if forecast_date is None:
+                continue
+
+            temp_max = self._extract_max_temperature(forecast, warn_if_missing=False)
+            temp_min = self._extract_min_temperature(forecast, warn_if_missing=False)
+            record = DailyForecastRecord(
+                forecast_date=forecast_date,
+                temp_max=self._convert_forecast_temperature_to_celsius(state, temp_max) if temp_max is not None else None,
+                temp_min=self._convert_forecast_temperature_to_celsius(state, temp_min) if temp_min is not None else None,
+                condition=self._extract_forecast_condition(forecast, warn_if_missing=False),
             )
-            raise InvalidSensorReadingError(entity_id, "Forecast temperature unavailable")
+            entries_by_date[forecast_date] = (*entries_by_date.get(forecast_date, ()), record)
 
-        min_forecast_result = self._find_day_forecast(forecast_list, "min")
-        min_temp = None
-        if min_forecast_result is not None:
-            min_applicable_day, min_day_forecast = min_forecast_result
-            min_temp = self._extract_min_temperature(min_day_forecast)
-        else:
-            min_applicable_day = "unknown"
+        if not entries_by_date:
+            self._logger.warning("Weather forecast for %s doesn't contain any entries with a valid date", entity_id)
+            raise InvalidSensorReadingError(entity_id, "Forecast unavailable")
 
-        if min_temp is None:
-            self._logger.warning(
-                "Could not extract forecast minimum temperature from %s for %s. Continuing with daily max only.",
-                entity_id,
-                min_applicable_day,
-            )
-
-        return (
-            self._convert_forecast_temperature_to_celsius(state, max_temp),
-            self._convert_forecast_temperature_to_celsius(state, min_temp) if min_temp is not None else None,
-        )
+        return DailyForecastBundle(entries_by_date)
 
     async def get_daily_temperature_extrema_for_date(self, entity_id: str, target_date: date) -> tuple[float, float | None]:
         """Get forecasted maximum and minimum temperatures for a specific date."""
@@ -538,49 +532,6 @@ class HomeAssistantInterface:
             raise InvalidSensorReadingError(entity_id, "Forecast condition unavailable")
 
         return condition
-
-    async def get_forecast_snapshot_for_date(
-        self,
-        entity_id: str,
-        target_date: date,
-        *,
-        log_context: str | None = None,
-    ) -> tuple[float | None, float | None, str | None]:
-        """Get one explicit-date forecast snapshot with a single forecast service call."""
-
-        state = self.hass.states.get(entity_id)
-        if state is None:
-            raise WeatherEntityNotFoundError(entity_id)
-
-        forecast_list = await self._get_forecast_list(entity_id, log_context=log_context)
-        if forecast_list is None:
-            raise InvalidSensorReadingError(entity_id, "Forecast unavailable")
-
-        label = target_date.isoformat()
-        forecast_result = self._find_day_forecast_for_date(forecast_list, target_date, label)
-        if forecast_result is None:
-            raise InvalidSensorReadingError(entity_id, "Forecast unavailable")
-
-        _, day_forecast = forecast_result
-        max_temp = self._extract_max_temperature(day_forecast)
-        if max_temp is None:
-            self._logger.warning("Could not extract forecast maximum temperature from %s for %s. max=%s", entity_id, label, max_temp)
-
-        min_temp = self._extract_min_temperature(day_forecast)
-        if min_temp is None:
-            self._logger.warning(
-                "Could not extract forecast minimum temperature from %s for %s. Continuing with daily max only.",
-                entity_id,
-                label,
-            )
-
-        condition = self._extract_forecast_condition(day_forecast)
-
-        return (
-            self._convert_forecast_temperature_to_celsius(state, max_temp) if max_temp is not None else None,
-            self._convert_forecast_temperature_to_celsius(state, min_temp) if min_temp is not None else None,
-            condition,
-        )
 
     #
     # get_max_temperature
@@ -791,7 +742,7 @@ class HomeAssistantInterface:
         return None
 
     def _extract_forecast_date(self, forecast: dict[str, Any]) -> date | None:
-        """Extract the forecast date from a forecast entry."""
+        """Extract the local calendar date from a forecast entry."""
 
         datetime_field = forecast.get("datetime") or forecast.get("date")
         if not datetime_field:
@@ -799,15 +750,27 @@ class HomeAssistantInterface:
 
         try:
             if isinstance(datetime_field, str):
-                return datetime.fromisoformat(datetime_field.replace("Z", "+00:00")).date()
+                datetime_field = datetime.fromisoformat(datetime_field.replace("Z", "+00:00"))
             if isinstance(datetime_field, datetime):
-                return datetime_field.date()
+                return self._get_local_forecast_date(datetime_field)
             if isinstance(datetime_field, date):
                 return datetime_field
         except (ValueError, TypeError, AttributeError) as err:
             self._logger.debug(f"Could not parse forecast datetime '{datetime_field}': {err}")
 
         return None
+
+    @staticmethod
+    def _get_local_forecast_date(forecast_datetime: datetime) -> date:
+        """Return the local calendar date that a daily forecast's timestamp stands for."""
+
+        # Midnight UTC denotes a calendar date, not a point in time (e.g., Open-Meteo). Converting it
+        # would yield the previous day west of UTC.
+        is_utc_midnight = forecast_datetime.utcoffset() == timedelta(0) and forecast_datetime.time() == time.min
+        if forecast_datetime.tzinfo is None or is_utc_midnight:
+            return forecast_datetime.date()
+
+        return dt_util.as_local(forecast_datetime).date()
 
     #
     # _get_applicable_forecast_day
@@ -820,11 +783,12 @@ class HomeAssistantInterface:
     #
     # _extract_max_temperature
     #
-    def _extract_max_temperature(self, forecast: dict[str, Any]) -> float | None:
+    def _extract_max_temperature(self, forecast: dict[str, Any], *, warn_if_missing: bool = True) -> float | None:
         """Extract maximum temperature from forecast entry.
 
         Args:
             forecast: Forecast dictionary
+            warn_if_missing: Whether to log a missing value as a warning instead of a debug message
 
         Returns:
             Maximum temperature value or None if not found
@@ -841,12 +805,12 @@ class HomeAssistantInterface:
             "max_temp",
         ]
 
-        return self._extract_temperature(forecast, temp_fields)
+        return self._extract_temperature(forecast, temp_fields, warn_if_missing=warn_if_missing)
 
     #
     # _extract_min_temperature
     #
-    def _extract_min_temperature(self, forecast: dict[str, Any]) -> float | None:
+    def _extract_min_temperature(self, forecast: dict[str, Any], *, warn_if_missing: bool = True) -> float | None:
         """Extract minimum temperature from forecast entry."""
 
         temp_fields = [
@@ -859,13 +823,19 @@ class HomeAssistantInterface:
             "minimum_temperature",
         ]
 
-        return self._extract_temperature(forecast, temp_fields)
+        return self._extract_temperature(forecast, temp_fields, warn_if_missing=warn_if_missing)
 
     #
     # _extract_temperature
     #
-    def _extract_temperature(self, forecast: dict[str, Any], temp_fields: list[str]) -> float | None:
-        """Extract a temperature value from a forecast entry using a priority list."""
+    def _extract_temperature(
+        self,
+        forecast: dict[str, Any],
+        temp_fields: list[str],
+        *,
+        warn_if_missing: bool = True,
+    ) -> float | None:
+        """Extract a finite temperature value from a forecast entry using a priority list."""
 
         if not isinstance(forecast, dict):
             return None
@@ -873,15 +843,16 @@ class HomeAssistantInterface:
         for field_name in temp_fields:
             if field_name in forecast:
                 temp_value = forecast[field_name]
-                if isinstance(temp_value, (int, float)):
+                if is_finite_number(temp_value):
                     return float(temp_value)
                 else:
-                    self._logger.debug(f"Field '{field_name}' is not a number: {temp_value}")
+                    self._logger.debug(f"Field '{field_name}' is not a finite number: {temp_value}")
 
-        self._logger.warning(f"No temperature fields found in forecast. Available fields: {list(forecast.keys())}")
+        log_missing = self._logger.warning if warn_if_missing else self._logger.debug
+        log_missing(f"No temperature fields found in forecast. Available fields: {list(forecast.keys())}")
         return None
 
-    def _extract_forecast_condition(self, forecast: dict[str, Any]) -> str | None:
+    def _extract_forecast_condition(self, forecast: dict[str, Any], *, warn_if_missing: bool = True) -> str | None:
         """Extract a weather condition string from a forecast entry."""
 
         if not isinstance(forecast, dict):
@@ -892,7 +863,8 @@ class HomeAssistantInterface:
             if isinstance(value, str) and value:
                 return value
 
-        self._logger.warning(f"No condition fields found in forecast. Available fields: {list(forecast.keys())}")
+        log_missing = self._logger.warning if warn_if_missing else self._logger.debug
+        log_missing(f"No condition fields found in forecast. Available fields: {list(forecast.keys())}")
         return None
 
     #

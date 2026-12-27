@@ -190,6 +190,36 @@ The integration uses both the daily minimum and maximum temperatures to determin
 - **Heat protection: min. daily high temperature**
 - **Heat protection: min. daily low temperature**
 
+The weather is considered to be hot if both temperatures reach their thresholds. By default, only today's temperatures count. To include the coming days, see [forecast influence](#forecast-influence).
+
+### Forecast Influence
+
+**Heat protection: forecast influence** specifies how much the forecast for the next three days counts when determining whether the weather is hot (0-100%, default: 0%).
+
+A building takes time to heat up. A single hot day followed by cooler days may not require heat protection, while it can make sense to close the covers on a mild day right before a heatwave.
+
+- **0%:** Only today's temperatures count.
+- **50%:** Today counts for two thirds, the next three days together for one third.
+- **100%:** Today counts for one third, the next three days together for two thirds.
+
+Nearer days count more than later ones. The result is an *effective* daily high and low temperature. These are compared with the temperature thresholds instead of today's values.
+
+Examples with a high temperature threshold of 24° C (the low temperature threshold is reached in both cases):
+
+| Today's high | Next three days | Effective high at 0% | Effective high at 50% |
+|---|---|---|---|
+| 26° C | 20, 18, 18° C | 26.0° C: hot | 23.7° C: not hot |
+| 22° C | 28, 30, 30° C | 22.0° C: not hot | 24.3° C: hot |
+
+**Finding the right value:** Start with 50% and watch the [effective temperature sensors]({{ '/troubleshooting/#sensors--related-entities' | relative_url }}) for a few days. The forecast sensors show values even at 0%, so you can look at them before changing the setting.
+
+**Notes:**
+
+- If your weather service provides fewer than three future days, the available days are used and the forecast counts less overall.
+- The setting also applies to [pre-closing covers in the evening]({{ '/configuration-wizard/#blocked-time-range' | relative_url }}). In that case, the next morning's day takes the place of today.
+- The setting has no effect on covers whose **Weather: hot?** state is controlled externally (see below), except when pre-closing. Pre-closing always uses the forecast.
+- The setting only matters in the heat protection mode `Auto`.
+
 ### Sun Azimuth
 
 **Sun azimuth tolerance:** The maximum left/right angle at which the automation considers the sun to be shining on a cover. This global sun-angle setting can be overridden per cover in step 2 of the configuration wizard.

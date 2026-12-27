@@ -42,6 +42,7 @@ from custom_components.smart_cover_automation.config import (
     _ConfSpec,
     _Converters,
     _field_name,
+    is_runtime_configurable_key,
     resolve,
     resolve_effective_blocked_time_range_bounds,
     resolve_entry,
@@ -283,6 +284,27 @@ class TestConfigurationResolution:
         resolved = resolve({ConfKeys.COVER_MOVEMENT_STAGGER_DELAY.value: "12"})
 
         assert resolved.cover_movement_stagger_delay == 12
+
+    @pytest.mark.parametrize("stored,expected", [(0, 0), (35, 35), (35.0, 35), (34.6, 35), (100, 100)])
+    def test_resolve_heat_protection_forecast_influence(self, stored, expected):
+        """Valid forecast influence values should resolve to whole percentages."""
+
+        influence = resolve({ConfKeys.HEAT_PROTECTION_FORECAST_INFLUENCE.value: stored}).heat_protection_forecast_influence
+
+        assert influence == expected
+        assert isinstance(influence, int)
+
+    @pytest.mark.parametrize("stored", [-5, -0.4, 100.4, 105, True, float("nan"), float("inf"), "invalid", None])
+    def test_resolve_heat_protection_forecast_influence_defaults_on_invalid_input(self, stored):
+        """Unusable forecast influence values should disable the forecast's influence."""
+
+        assert resolve({ConfKeys.HEAT_PROTECTION_FORECAST_INFLUENCE.value: stored}).heat_protection_forecast_influence == 0
+
+    def test_heat_protection_forecast_influence_defaults_and_runtime_configurability(self):
+        """Existing entries keep their behavior, and changing the value doesn't require a reload."""
+
+        assert resolve({}).heat_protection_forecast_influence == 0
+        assert is_runtime_configurable_key(ConfKeys.HEAT_PROTECTION_FORECAST_INFLUENCE.value)
 
     def test_resolve_tilt_drift_tolerance_defaults_on_invalid_input(self):
         """Invalid tilt drift tolerance values should safely fall back to the default."""

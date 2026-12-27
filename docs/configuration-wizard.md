@@ -37,7 +37,7 @@ The following weather integrations have been **tested** successfully:
 - [Met.no](https://www.home-assistant.io/integrations/met/)
 - [Open-Meteo](https://www.home-assistant.io/integrations/open_meteo/)
 
-To determine if the **weather is hot enough** to require sun protection, the integration uses both the daily minimum and maximum temperatures. If both are above their respective [thresholds]({{ '/ui-configuration-entities/#sun--temperature-settings' | relative_url }}), the weather is considered to be hot.
+To determine if the **weather is hot enough** to require sun protection, the integration uses both the daily minimum and maximum temperatures. If both reach their respective [thresholds]({{ '/ui-configuration-entities/#heat-protection-temperature-thresholds' | relative_url }}), the weather is considered to be hot. Optionally, the [forecast for the next three days]({{ '/ui-configuration-entities/#forecast-influence' | relative_url }}) is taken into account, too.
 
 The integration considers the following current weather conditions as the **sun is shining** (as reported by the weather forecast service):
 

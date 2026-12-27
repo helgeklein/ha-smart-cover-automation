@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 import warnings
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -41,6 +41,7 @@ from custom_components.smart_cover_automation.const import (
     DOMAIN,
     HA_WEATHER_COND_SUNNY,
 )
+from custom_components.smart_cover_automation.heat_protection_forecast import DailyForecastBundle, DailyForecastRecord
 
 
 def pytest_configure() -> None:
@@ -172,6 +173,34 @@ def create_forecast_with_applicable_date(temp: float, cutover_time: time | None 
         "temp_max": temp,
         "temp_min": 18.0,
     }
+
+
+# One forecast day: (temp_max, temp_min) or (temp_max, temp_min, condition)
+type ForecastDay = tuple[float | None, float | None] | tuple[float | None, float | None, str | None]
+
+
+def create_forecast_bundle(*days: ForecastDay, base_date: date | None = None) -> DailyForecastBundle:
+    """Create a daily forecast for consecutive days, beginning with the base date (default: today).
+
+    The weather condition defaults to sunny.
+    """
+
+    first_date = base_date if base_date is not None else get_applicable_forecast_date()
+    records = []
+    for offset, day in enumerate(days):
+        condition = day[2] if len(day) == 3 else HA_WEATHER_COND_SUNNY
+        records.append(DailyForecastRecord(first_date + timedelta(days=offset), day[0], day[1], condition))
+
+    return DailyForecastBundle({record.forecast_date: (record,) for record in records})
+
+
+def create_forecast_mock(*days: ForecastDay) -> AsyncMock:
+    """Create a mock for get_daily_forecast_bundle() whose forecast begins with the day it's called on."""
+
+    async def _get_daily_forecast_bundle(*_args: Any, **_kwargs: Any) -> DailyForecastBundle:
+        return create_forecast_bundle(*days)
+
+    return AsyncMock(side_effect=_get_daily_forecast_bundle)
 
 
 @pytest.fixture

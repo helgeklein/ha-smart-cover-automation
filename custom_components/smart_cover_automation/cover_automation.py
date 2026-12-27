@@ -23,6 +23,7 @@ from homeassistant.const import (
 from . import const
 from .config import ResolvedConfig
 from .cover_position_history import CoverPositionHistoryManager, PositionEntry
+from .heat_protection_forecast import HeatProtectionTemperatureAssessment
 from .log import Log
 from .movement import AutomationManagedState, AutomationMode, MovementControlReason, MovementDecision, MovementDirection
 from .util import to_float_or_none, to_int_or_none
@@ -113,6 +114,7 @@ class SensorData:
     ignore_weather_external_controls: bool = False
     sun_samples: tuple[tuple[float, float], ...] | None = None
     pre_closing: bool = False
+    temperature_assessment: HeatProtectionTemperatureAssessment | None = None
 
 
 @dataclass(slots=True)

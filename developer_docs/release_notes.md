@@ -1,4 +1,13 @@
-# Unreleased
+# v9.0
+
+## Heat Protection: Forecast Influence
+
+Heat protection can now take the forecast for the next three days into account, not just today's temperatures. A single hot day followed by cooler days then no longer needs to trigger heat protection, while a mild day right before a heatwave can trigger it early.
+
+- **Heat protection: forecast influence** (number, 0-100%): how much the next three days count. Nearer days count more than later ones. Even at 100%, today still counts for one third. The default of 0% matches the previous behavior, so existing installations behave as before. The setting is only available as an entity, not in the configuration wizard.
+- New diagnostic sensors show the forecast temperatures, the effective temperatures that are compared with the heat protection thresholds, and the weight applied to the forecast.
+
+The setting also applies when covers are closed in advance at the start of the blocked time range.
 
 ## Bugfixes
 

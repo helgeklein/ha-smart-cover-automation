@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime, time, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.util import dt as dt_util
@@ -34,6 +35,7 @@ from custom_components.smart_cover_automation.cover_automation import (
     SensorData,
 )
 from custom_components.smart_cover_automation.movement import MovementControlReason, MovementDecision, MovementDirection
+from tests.conftest import create_forecast_bundle, create_forecast_mock
 
 
 @pytest.fixture
@@ -41,7 +43,7 @@ def mock_ha_interface():
     """Create a mock Home Assistant interface."""
     ha_interface = MagicMock()
     ha_interface.get_sun_data = MagicMock(return_value=(180.0, 45.0))
-    ha_interface.get_daily_temperature_extrema = AsyncMock(return_value=(25.0, 18.0))
+    ha_interface.get_daily_forecast_bundle = create_forecast_mock((25.0, 18.0))
     ha_interface.get_weather_condition = MagicMock(return_value="sunny")
     ha_interface.get_sun_state = MagicMock(return_value="above_horizon")
     return ha_interface
@@ -104,7 +106,10 @@ class TestAutomationEngineInitialization:
         [
             {"date": 123, "temp_max": 25.0},
             {"date": "2026-05-24", "temp_max": "warm"},
-            {"date": "2026-05-24", "temp_max": 25.0, "temp_min": "cool"},
+            {"date": "2026-05-24", "temp_max": None, "temp_min": 15.0},
+            {"date": "2026-05-24", "temp_max": True, "temp_min": 15.0},
+            {"date": "2026-05-24", "temp_max": float("nan"), "temp_min": 15.0},
+            {"date": "2026-05-24", "temp_max": float("inf"), "temp_min": 15.0},
             {"date": "not-a-date", "temp_max": 25.0},
         ],
     )
@@ -250,11 +255,11 @@ class TestGatherSensorData:
         """Test successful sensor data gathering."""
         # Configure mocks
         mock_ha_interface.get_sun_data.return_value = (180.0, 45.0)
-        mock_ha_interface.get_daily_temperature_extrema.return_value = (28.0, 18.0)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((28.0, 18.0))
         mock_ha_interface.get_weather_condition.return_value = "sunny"
 
         # Call method
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         # Verify results
         assert sensor_data is not None
@@ -271,9 +276,9 @@ class TestGatherSensorData:
     async def test_gather_sensor_data_temp_hot_when_both_thresholds_equal(self, automation_engine, mock_ha_interface):
         """Test sensor data when both daily extrema equal the configured thresholds."""
 
-        mock_ha_interface.get_daily_temperature_extrema.return_value = (20.0, 15.0)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((20.0, 15.0))
 
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is True
@@ -282,10 +287,10 @@ class TestGatherSensorData:
     async def test_gather_sensor_data_temp_not_hot(self, automation_engine, mock_ha_interface):
         """Test sensor data when temperature is below threshold."""
         # Configure mocks
-        mock_ha_interface.get_daily_temperature_extrema.return_value = (15.0, 16.0)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((15.0, 16.0))
 
         # Call method
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         # Verify results
         assert sensor_data is not None
@@ -294,9 +299,9 @@ class TestGatherSensorData:
     async def test_gather_sensor_data_daily_min_threshold_not_met(self, automation_engine, mock_ha_interface):
         """Test sensor data when the daily minimum temperature is below threshold."""
 
-        mock_ha_interface.get_daily_temperature_extrema.return_value = (28.0, 10.0)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((28.0, 10.0))
 
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is False
@@ -305,9 +310,9 @@ class TestGatherSensorData:
     async def test_gather_sensor_data_missing_daily_min_uses_daily_max_only(self, automation_engine, mock_ha_interface):
         """Test that a missing forecast low falls back to the daily max threshold."""
 
-        mock_ha_interface.get_daily_temperature_extrema.return_value = (28.0, None)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((28.0, None))
 
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.temp_min is None
@@ -317,9 +322,9 @@ class TestGatherSensorData:
     async def test_gather_sensor_data_temp_not_hot_when_daily_min_below_equal_max(self, automation_engine, mock_ha_interface):
         """Test sensor data when max equals threshold but daily minimum stays below it."""
 
-        mock_ha_interface.get_daily_temperature_extrema.return_value = (20.0, 14.5)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((20.0, 14.5))
 
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is False
@@ -331,7 +336,7 @@ class TestGatherSensorData:
         mock_ha_interface.get_weather_condition.return_value = "cloudy"
 
         # Call method
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         # Verify results
         assert sensor_data is not None
@@ -339,10 +344,10 @@ class TestGatherSensorData:
 
     async def test_gather_sensor_data_weather_hot_external_control_overrides_forecast(self, automation_engine, mock_ha_interface):
         """Test that external hot control overrides the forecast-derived temperature state."""
-        mock_ha_interface.get_daily_temperature_extrema.return_value = (15.0, 16.0)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((15.0, 16.0))
         automation_engine.config[const.SWITCH_KEY_WEATHER_HOT_EXTERNAL_CONTROL] = True
 
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is True
@@ -357,7 +362,7 @@ class TestGatherSensorData:
 
         mock_ha_interface.get_weather_condition.side_effect = InvalidSensorReadingError("weather.test", "condition missing")
 
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.weather_condition is None
@@ -369,7 +374,7 @@ class TestGatherSensorData:
         mock_ha_interface.get_weather_condition.return_value = "cloudy"
         automation_engine.config[const.SWITCH_KEY_WEATHER_SUNNY_EXTERNAL_CONTROL] = True
 
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.weather_sunny is True
@@ -383,7 +388,7 @@ class TestGatherSensorData:
         mock_ha_interface.get_sun_data.side_effect = InvalidSensorReadingError("sun.sun", "unavailable")
 
         # Call method
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         # Verify error handling
         assert sensor_data is None
@@ -394,10 +399,10 @@ class TestGatherSensorData:
         from custom_components.smart_cover_automation.ha_interface import WeatherEntityNotFoundError
 
         # Configure mock to raise error
-        mock_ha_interface.get_daily_temperature_extrema.side_effect = WeatherEntityNotFoundError("Weather entity not found")
+        mock_ha_interface.get_daily_forecast_bundle.side_effect = WeatherEntityNotFoundError("Weather entity not found")
 
         # Call method
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         # Verify error handling
         assert sensor_data is not None
@@ -409,17 +414,17 @@ class TestGatherSensorData:
     async def test_gather_sensor_data_weather_unavailable_uses_cached_values(self, automation_engine, mock_ha_interface):
         """Test offline weather fallback to last known values."""
 
-        first_sensor_data, first_message = await automation_engine._gather_sensor_data()
+        first_sensor_data, first_message, _ = await automation_engine._gather_sensor_data()
 
         assert first_sensor_data is not None
         assert first_message == ""
 
         from custom_components.smart_cover_automation.ha_interface import InvalidSensorReadingError
 
-        mock_ha_interface.get_daily_temperature_extrema.side_effect = InvalidSensorReadingError("weather.test", "Forecast unavailable")
+        mock_ha_interface.get_daily_forecast_bundle.side_effect = InvalidSensorReadingError("weather.test", "Forecast unavailable")
         mock_ha_interface.get_weather_condition.side_effect = InvalidSensorReadingError("weather.test", "state is unavailable")
 
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.temp_max == first_sensor_data.temp_max
@@ -434,12 +439,12 @@ class TestGatherSensorData:
         second_now = datetime(2026, 5, 26, 18, 0, tzinfo=timezone.utc)
 
         with patch("homeassistant.util.dt.now", return_value=first_now):
-            mock_ha_interface.get_daily_temperature_extrema.return_value = (28.0, 16.0)
-            first_sensor_data, _ = await automation_engine._gather_sensor_data()
+            mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((28.0, 16.0))
+            first_sensor_data, _, _ = await automation_engine._gather_sensor_data()
 
         with patch("homeassistant.util.dt.now", return_value=second_now):
-            mock_ha_interface.get_daily_temperature_extrema.return_value = (24.0, 19.0)
-            sensor_data, message = await automation_engine._gather_sensor_data()
+            mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((24.0, 19.0))
+            sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert first_sensor_data is not None
         assert sensor_data is not None
@@ -457,12 +462,12 @@ class TestGatherSensorData:
         second_now = datetime(2026, 5, 27, 8, 0, tzinfo=timezone.utc)
 
         with patch("homeassistant.util.dt.now", return_value=first_now):
-            first_sensor_data, _ = await automation_engine._gather_sensor_data()
+            first_sensor_data, _, _ = await automation_engine._gather_sensor_data()
 
-        mock_ha_interface.get_daily_temperature_extrema.side_effect = InvalidSensorReadingError("weather.test", "Forecast unavailable")
+        mock_ha_interface.get_daily_forecast_bundle.side_effect = InvalidSensorReadingError("weather.test", "Forecast unavailable")
 
         with patch("homeassistant.util.dt.now", return_value=second_now):
-            sensor_data, message = await automation_engine._gather_sensor_data()
+            sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert first_sensor_data is not None
         assert sensor_data is not None
@@ -488,7 +493,7 @@ class TestGatherSensorData:
         }
         resolved = resolve(config)
         engine = AutomationEngine(resolved=resolved, config=config, ha_interface=mock_ha_interface, logger=mock_logger)
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(return_value=(28.0, 18.0, "sunny"))
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((25.0, 18.0), (28.0, 18.0, "sunny"))
         mock_ha_interface.get_sun_samples_from_sunrise_until = MagicMock(return_value=((180.0, 45.0),))
 
         with patch(
@@ -511,11 +516,8 @@ class TestGatherSensorData:
         assert pre_close_sensor_data.ignore_weather_external_controls is True
         assert pre_close_sensor_data.pre_closing is True
         assert pre_close_sensor_data.sun_samples == ((180.0, 45.0),)
-        mock_ha_interface.get_forecast_snapshot_for_date.assert_awaited_once_with(
-            "weather.test",
-            datetime(2026, 5, 24, 22, 0, tzinfo=timezone.utc).date(),
-            log_context="next-morning pre-close forecast for 2026-05-24",
-        )
+        # One forecast request per run
+        assert mock_ha_interface.get_daily_forecast_bundle.await_count == 2
         mock_logger.debug.assert_any_call("Pre-closure weather conditions met, activating...")
 
     async def test_run_pre_closes_on_first_run_when_starting_inside_blocked_time_range_window(self, mock_ha_interface, mock_logger):
@@ -533,7 +535,7 @@ class TestGatherSensorData:
         }
         resolved = resolve(config)
         engine = AutomationEngine(resolved=resolved, config=config, ha_interface=mock_ha_interface, logger=mock_logger)
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(return_value=(28.0, 18.0, "sunny"))
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((25.0, 18.0), (28.0, 18.0, "sunny"))
         mock_ha_interface.get_sun_samples_from_sunrise_until = MagicMock(return_value=((180.0, 45.0),))
 
         with patch(
@@ -561,7 +563,7 @@ class TestGatherSensorData:
         }
         resolved = resolve(config)
         engine = AutomationEngine(resolved=resolved, config=config, ha_interface=mock_ha_interface, logger=mock_logger)
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(return_value=(28.0, 18.0, "sunny"))
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((25.0, 18.0), (28.0, 18.0, "sunny"))
         mock_ha_interface.get_sun_samples_from_sunrise_until = MagicMock(return_value=((180.0, 45.0),))
 
         with patch(
@@ -586,7 +588,7 @@ class TestGatherSensorData:
         }
         resolved = resolve(config)
         engine = AutomationEngine(resolved=resolved, config=config, ha_interface=mock_ha_interface, logger=mock_logger)
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(return_value=(28.0, 18.0, "sunny"))
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((25.0, 18.0), (28.0, 18.0, "sunny"))
         mock_ha_interface.get_sun_samples_from_sunrise_until = MagicMock(return_value=((180.0, 45.0),))
 
         with patch(
@@ -620,7 +622,7 @@ class TestGatherSensorData:
         }
         resolved = resolve(config)
         engine = AutomationEngine(resolved=resolved, config=config, ha_interface=mock_ha_interface, logger=mock_logger)
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(return_value=(15.0, 10.0, "cloudy"))
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((25.0, 18.0), (15.0, 10.0, "cloudy"))
         mock_ha_interface.get_sun_samples_from_sunrise_until = MagicMock(return_value=((180.0, 45.0),))
 
         with patch(
@@ -655,10 +657,10 @@ class TestGatherSensorData:
         }
         engine = AutomationEngine(resolved=resolve(config), config=config, ha_interface=mock_ha_interface, logger=mock_logger)
         mock_ha_interface.get_sun_samples_from_sunrise_until.return_value = ((150.0, 12.0), (200.0, 30.0))
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(return_value=(24.0, 16.0, "partlycloudy"))
+        forecast_bundle = create_forecast_bundle((24.0, 16.0, "partlycloudy"), base_date=date(2026, 5, 23))
 
         with patch("homeassistant.util.dt.now", return_value=datetime(2026, 5, 23, 9, 0, tzinfo=timezone.utc)):
-            sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data()
+            sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data(forecast_bundle)
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is True
@@ -676,11 +678,7 @@ class TestGatherSensorData:
             True,
         )
         mock_logger.debug.assert_any_call("Next day weather condition used for pre-closure: %s", "sunny")
-        mock_ha_interface.get_forecast_snapshot_for_date.assert_awaited_once_with(
-            "weather.test",
-            datetime(2026, 5, 23, 17, 0, tzinfo=timezone.utc).date(),
-            log_context="next-morning pre-close forecast for 2026-05-23",
-        )
+        mock_ha_interface.get_daily_forecast_bundle.assert_not_awaited()
 
     async def test_build_blocked_time_range_pre_close_sensor_data_handles_future_sun_error(self, mock_ha_interface, mock_logger):
         """Blocked-time pre-close should stop when future sun data cannot be resolved."""
@@ -695,15 +693,13 @@ class TestGatherSensorData:
         engine = AutomationEngine(resolved=resolve(config), config=config, ha_interface=mock_ha_interface, logger=mock_logger)
         mock_ha_interface.get_sun_samples_from_sunrise_until.side_effect = RuntimeError("boom")
 
-        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data()
+        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data(None)
 
         assert sensor_data is None
         assert "future sun data is unavailable" in message
 
-    async def test_build_blocked_time_range_pre_close_sensor_data_collects_weather_errors(self, mock_ha_interface, mock_logger):
-        """Blocked-time pre-close should collect forecast errors and still return the partial snapshot."""
-
-        from custom_components.smart_cover_automation.ha_interface import InvalidSensorReadingError
+    async def test_build_blocked_time_range_pre_close_sensor_data_without_forecast(self, mock_ha_interface, mock_logger):
+        """Blocked-time pre-close should not retry a failed forecast request but still provide sun samples."""
 
         config = {
             ConfKeys.COVERS.value: ["cover.test"],
@@ -716,17 +712,23 @@ class TestGatherSensorData:
         }
         engine = AutomationEngine(resolved=resolve(config), config=config, ha_interface=mock_ha_interface, logger=mock_logger)
         mock_ha_interface.get_sun_samples_from_sunrise_until.return_value = ((180.0, 45.0),)
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(
-            side_effect=InvalidSensorReadingError("weather.test", "forecast missing")
-        )
 
-        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data()
+        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data(None)
 
         assert sensor_data is not None
+        assert sensor_data.temp_max is None
+        assert sensor_data.temp_min is None
         assert sensor_data.temp_hot is None
+        assert sensor_data.weather_condition is None
         assert sensor_data.weather_sunny is None
-        assert "Forecast temperature unavailable" in message
-        assert "Forecast sunshine state unavailable" in message
+        assert sensor_data.temperature_assessment is None
+        assert sensor_data.sun_samples == ((180.0, 45.0),)
+        assert sensor_data.pre_closing is True
+        assert message == (
+            "Forecast temperature unavailable for the next blocked-time exit; "
+            "Forecast sunshine state unavailable for the next blocked-time exit"
+        )
+        mock_ha_interface.get_daily_forecast_bundle.assert_not_awaited()
 
     async def test_build_blocked_time_range_pre_close_sensor_data_uses_partial_forecast_snapshot(self, mock_ha_interface, mock_logger):
         """Blocked-time pre-close should keep partial snapshot values when one forecast field is missing."""
@@ -742,9 +744,9 @@ class TestGatherSensorData:
         }
         engine = AutomationEngine(resolved=resolve(config), config=config, ha_interface=mock_ha_interface, logger=mock_logger)
         mock_ha_interface.get_sun_samples_from_sunrise_until.return_value = ((180.0, 45.0),)
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(return_value=(24.0, 16.0, None))
+        forecast_bundle = create_forecast_bundle((25.0, 18.0), (24.0, 16.0, None))
 
-        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data()
+        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data(forecast_bundle)
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is True
@@ -774,17 +776,17 @@ class TestGatherSensorData:
         }
         engine = AutomationEngine(resolved=resolve(config), config=config, ha_interface=mock_ha_interface, logger=mock_logger)
         mock_ha_interface.get_sun_samples_from_sunrise_until.return_value = ((180.0, 45.0),)
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(return_value=(None, 16.0, "sunny"))
+        forecast_bundle = create_forecast_bundle((25.0, 18.0), (None, 16.0, "sunny"))
 
-        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data()
+        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data(forecast_bundle)
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is None
         assert sensor_data.weather_sunny is True
-        assert "Forecast temperature unavailable" in message
+        assert message == "Forecast temperature unavailable for the next blocked-time exit"
 
-    async def test_build_blocked_time_range_pre_close_sensor_data_handles_unexpected_forecast_error(self, mock_ha_interface, mock_logger):
-        """Blocked-time pre-close should degrade gracefully when explicit-date forecast lookup fails unexpectedly."""
+    async def test_build_blocked_time_range_pre_close_sensor_data_handles_missing_target_date(self, mock_ha_interface, mock_logger):
+        """Blocked-time pre-close should degrade gracefully when the forecast doesn't include the target date."""
 
         config = {
             ConfKeys.COVERS.value: ["cover.test"],
@@ -797,16 +799,16 @@ class TestGatherSensorData:
         }
         engine = AutomationEngine(resolved=resolve(config), config=config, ha_interface=mock_ha_interface, logger=mock_logger)
         mock_ha_interface.get_sun_samples_from_sunrise_until.return_value = ((180.0, 45.0),)
-        mock_ha_interface.get_forecast_snapshot_for_date = AsyncMock(side_effect=RuntimeError("boom"))
+        forecast_bundle = create_forecast_bundle((25.0, 18.0))
 
-        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data()
+        sensor_data, message = await engine._build_blocked_time_range_pre_close_sensor_data(forecast_bundle)
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is None
         assert sensor_data.weather_sunny is None
         assert "Forecast temperature unavailable" in message
         assert "Forecast sunshine state unavailable" in message
-        mock_logger.error.assert_any_call("Unexpected error getting forecast snapshot for blocked-time pre-close: boom")
+        assert mock_logger.warning.call_count == 1
 
     def test_get_blocked_time_range_start_datetime_rolls_back_for_overnight_period_before_end(self, mock_ha_interface, mock_logger):
         """Overnight blocked-range start should resolve to the previous day before the end time."""
@@ -851,7 +853,7 @@ class TestGatherSensorData:
 
         with patch.object(engine, "_build_blocked_time_range_pre_close_sensor_data", AsyncMock(return_value=(sensor_data, ""))):
             with patch.object(engine, "_process_covers", AsyncMock()) as mock_process_covers:
-                message = await engine._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, MagicMock())
+                message = await engine._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, MagicMock(), None)
 
         mock_process_covers.assert_not_awaited()
         assert message == "Blocked time range started; skipping pre-close because the next morning is not forecast to be both hot and sunny"
@@ -870,7 +872,7 @@ class TestGatherSensorData:
         )
         with patch.object(engine_off, "_build_blocked_time_range_pre_close_sensor_data", AsyncMock(return_value=(sensor_data, ""))):
             with patch.object(engine_off, "_process_covers", AsyncMock()) as mock_process_covers:
-                message = await engine_off._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, MagicMock())
+                message = await engine_off._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, MagicMock(), None)
         mock_process_covers.assert_not_awaited()
         mock_logger.debug.assert_any_call("Pre-closure skipped because heat protection mode is off...")
         assert message == "Blocked time range started; skipping pre-close because heat protection mode is off"
@@ -883,7 +885,7 @@ class TestGatherSensorData:
         )
         with patch.object(engine_forced, "_build_blocked_time_range_pre_close_sensor_data", AsyncMock(return_value=(sensor_data, ""))):
             with patch.object(engine_forced, "_process_covers", AsyncMock()) as mock_process_covers:
-                message = await engine_forced._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, MagicMock())
+                message = await engine_forced._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, MagicMock(), None)
         mock_process_covers.assert_awaited_once()
         assert "ran forecast-based pre-close evaluation" in message
 
@@ -1012,7 +1014,7 @@ class TestGatherSensorData:
 
         with patch.object(engine, "_build_blocked_time_range_pre_close_sensor_data", AsyncMock(return_value=(sensor_data, ""))):
             with patch.object(engine, "_process_covers", AsyncMock()) as mock_process_covers:
-                message = await engine._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, result)
+                message = await engine._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, result, None)
 
         mock_process_covers.assert_awaited_once()
         assert "ran forecast-based pre-close evaluation" in message
@@ -1032,7 +1034,7 @@ class TestGatherSensorData:
             "_build_blocked_time_range_pre_close_sensor_data",
             AsyncMock(return_value=(None, "pre-close failed")),
         ):
-            message = await engine._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, MagicMock())
+            message = await engine._run_blocked_time_range_pre_close({"cover.test": MagicMock()}, MagicMock(), None)
 
         assert message == "pre-close failed"
 
@@ -1058,17 +1060,17 @@ class TestGatherSensorData:
     ):
         """Unexpected weather errors should reuse cached weather values when available."""
 
-        first_sensor_data, first_message = await automation_engine._gather_sensor_data()
+        first_sensor_data, first_message, _ = await automation_engine._gather_sensor_data()
 
         assert first_sensor_data is not None
         assert first_message == ""
 
         if failing_call == "forecast":
-            mock_ha_interface.get_daily_temperature_extrema.side_effect = RuntimeError("Unexpected weather error")
+            mock_ha_interface.get_daily_forecast_bundle.side_effect = RuntimeError("Unexpected weather error")
         else:
             mock_ha_interface.get_weather_condition.side_effect = RuntimeError("Unexpected weather condition error")
 
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.temp_max == first_sensor_data.temp_max
@@ -1095,7 +1097,7 @@ class TestGatherSensorData:
         mock_ha_interface.get_sun_data.side_effect = RuntimeError("Unexpected error")
 
         # Call method
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         # Verify error handling
         assert sensor_data is None
@@ -1104,16 +1106,363 @@ class TestGatherSensorData:
     async def test_gather_sensor_data_unexpected_weather_error(self, automation_engine, mock_ha_interface):
         """Test handling of unexpected errors when getting weather data."""
         # Configure mock to raise unexpected error
-        mock_ha_interface.get_daily_temperature_extrema.side_effect = RuntimeError("Unexpected weather error")
+        mock_ha_interface.get_daily_forecast_bundle.side_effect = RuntimeError("Unexpected weather error")
 
         # Call method
-        sensor_data, message = await automation_engine._gather_sensor_data()
+        sensor_data, message, _ = await automation_engine._gather_sensor_data()
 
         # Verify error handling
         assert sensor_data is not None
         assert sensor_data.temp_max is None
         assert sensor_data.temp_hot is None
         assert "unexpected error" in message.lower()
+
+
+class TestForecastInfluence:
+    """Test the influence of the next days' forecast on heat protection."""
+
+    DAY_1 = datetime(2026, 5, 26, 12, 0, tzinfo=timezone.utc)
+    DAY_2 = datetime(2026, 5, 27, 12, 0, tzinfo=timezone.utc)
+    BLOCK_START = datetime(2026, 5, 26, 22, 0, tzinfo=timezone.utc)
+
+    @pytest.fixture
+    def config(self):
+        """Create a configuration with maximum forecast influence and pre-close."""
+
+        return {
+            ConfKeys.COVERS.value: ["cover.test"],
+            ConfKeys.WEATHER_ENTITY_ID.value: "weather.test",
+            ConfKeys.DAILY_MAX_TEMPERATURE_THRESHOLD.value: 24.0,
+            ConfKeys.DAILY_MIN_TEMPERATURE_THRESHOLD.value: 13.0,
+            ConfKeys.HEAT_PROTECTION_FORECAST_INFLUENCE.value: 100,
+            ConfKeys.AUTOMATION_DISABLED_TIME_RANGE.value: True,
+            ConfKeys.AUTOMATION_DISABLED_TIME_RANGE_START.value: time(22, 0),
+            ConfKeys.AUTOMATION_DISABLED_TIME_RANGE_END.value: time(6, 0),
+            ConfKeys.AUTOMATION_DISABLED_TIME_RANGE_PRE_CLOSE_ENABLED.value: True,
+        }
+
+    @pytest.fixture
+    def create_engine(self, mock_ha_interface, mock_logger, config):
+        """Return a factory for engines with optional config overrides."""
+
+        mock_ha_interface.get_sun_samples_from_sunrise_until.return_value = ((180.0, 45.0),)
+
+        def _create(**overrides):
+            engine_config = {**config, **overrides}
+            return AutomationEngine(
+                resolved=resolve(engine_config), config=engine_config, ha_interface=mock_ha_interface, logger=mock_logger
+            )
+
+        return _create
+
+    @staticmethod
+    async def _gather(engine, now):
+        """Gather sensor data at the given time."""
+
+        with patch("homeassistant.util.dt.now", return_value=now):
+            sensor_data, message, _ = await engine._gather_sensor_data()
+        assert sensor_data is not None
+        return sensor_data, message
+
+    @staticmethod
+    def _fail_forecast(mock_ha_interface):
+        """Let forecast requests fail."""
+
+        from custom_components.smart_cover_automation.ha_interface import InvalidSensorReadingError
+
+        mock_ha_interface.get_daily_forecast_bundle = AsyncMock(
+            side_effect=InvalidSensorReadingError("weather.test", "Forecast unavailable")
+        )
+
+    async def test_isolated_hot_day_is_suppressed(self, create_engine, mock_ha_interface):
+        """The configured influence should reach the evaluation."""
+
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 18.0), (20.0, 18.0), (19.0, 18.0), (19.0, 18.0))
+
+        without_influence, _ = await self._gather(create_engine(heat_protection_forecast_influence=0), self.DAY_1)
+        with_influence, _ = await self._gather(create_engine(), self.DAY_1)
+
+        assert without_influence.temp_hot is True
+        assert with_influence.temp_hot is False
+        assert with_influence.temp_max == 27.0
+
+    async def test_forecast_days_are_matched_by_local_date(self, create_engine, mock_ha_interface, mock_logger):
+        """Forecast entries in UTC should be assigned to local days before they are blended."""
+
+        from custom_components.smart_cover_automation.ha_interface import HomeAssistantInterface
+
+        # 07:00 in Brisbane is 21:00 UTC on the previous day
+        forecast = [
+            {"datetime": f"2026-05-{day}T21:00:00+00:00", "temperature": high, "templow": 18.0}
+            for day, high in [(25, 26.0), (26, 28.0), (27, 24.0), (28, 18.0), (29, 10.0)]
+        ]
+        hass = MagicMock()
+        hass.states.get.return_value.attributes = {}
+        hass.services.async_call = AsyncMock(return_value={"weather.test": {"forecast": forecast}})
+        real_ha_interface = HomeAssistantInterface(hass, MagicMock(), mock_logger)
+        mock_ha_interface.get_daily_forecast_bundle = real_ha_interface.get_daily_forecast_bundle
+
+        previous = dt_util.get_default_time_zone()
+        dt_util.set_default_time_zone(ZoneInfo("Australia/Brisbane"))
+        try:
+            sensor_data, _ = await self._gather(create_engine(), datetime(2026, 5, 26, 2, 0, tzinfo=timezone.utc))
+        finally:
+            dt_util.set_default_time_zone(previous)
+
+        assert sensor_data.temp_max == 26.0
+        assert sensor_data.temperature_assessment.effective_max == pytest.approx((3 * 26 + 3 * 28 + 2 * 24 + 18) / 9)
+        assert sensor_data.temp_hot is True
+
+    async def test_current_day_is_latched_but_future_days_are_not(self, create_engine, mock_ha_interface):
+        """A changed forecast should take effect immediately for future days."""
+
+        engine = create_engine()
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 16.0), (30.0, 20.0))
+        await self._gather(engine, self.DAY_1)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((22.0, 19.0), (19.0, 14.0))
+        sensor_data, message = await self._gather(engine, self.DAY_1)
+
+        assert (sensor_data.temp_max, sensor_data.temp_min) == (27.0, 16.0)
+        assert sensor_data.temperature_assessment.forecast_max == 19.0
+        assert sensor_data.temperature_assessment.effective_max == pytest.approx(23.0)
+        assert sensor_data.temperature_assessment.effective_min == pytest.approx(15.0)
+        assert message == ""
+
+    async def test_failed_fetch_reuses_forecast_of_same_day(self, create_engine, mock_ha_interface):
+        """A failed or malformed response should not discard the forecast fetched earlier that day."""
+
+        engine = create_engine()
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 18.0), (20.0, 18.0), (19.0, 18.0), (19.0, 18.0))
+        first_sensor_data, _ = await self._gather(engine, self.DAY_1)
+        self._fail_forecast(mock_ha_interface)
+        sensor_data, message = await self._gather(engine, self.DAY_1)
+
+        assert sensor_data.temperature_assessment == first_sensor_data.temperature_assessment
+        assert message == "Weather forecast unavailable, continuing with last known forecast temperatures"
+
+    @pytest.mark.parametrize(
+        "degraded_bundle",
+        [
+            pytest.param(create_forecast_bundle((25.0, 18.0), base_date=date(2026, 5, 25)), id="only-past-days"),
+            pytest.param(create_forecast_bundle(*[(None, None)] * 4, base_date=date(2026, 5, 26)), id="no-temperatures"),
+        ],
+    )
+    async def test_forecast_without_usable_temperatures_keeps_forecast_of_same_day(self, create_engine, mock_ha_interface, degraded_bundle):
+        """A dated response without relevant temperatures should be treated like a failed fetch."""
+
+        engine = create_engine()
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 18.0), (20.0, 18.0), (19.0, 18.0), (19.0, 18.0))
+        first_sensor_data, _ = await self._gather(engine, self.DAY_1)
+        assert first_sensor_data.temp_hot is False
+
+        mock_ha_interface.get_daily_forecast_bundle = AsyncMock(return_value=degraded_bundle)
+        sensor_data, message = await self._gather(engine, self.DAY_1)
+
+        assert sensor_data.temp_hot is False
+        assert sensor_data.temperature_assessment == first_sensor_data.temperature_assessment
+        assert message == "Weather forecast unavailable, continuing with last known forecast temperatures"
+
+    async def test_forecast_with_current_day_only_clears_future_days(self, create_engine, mock_ha_interface):
+        """A valid forecast without future days should replace the earlier one."""
+
+        engine = create_engine()
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 18.0), (20.0, 18.0))
+        await self._gather(engine, self.DAY_1)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 18.0))
+        sensor_data, message = await self._gather(engine, self.DAY_1)
+
+        assert sensor_data.temperature_assessment.forecast_max is None
+        assert sensor_data.temp_hot is True
+        assert message == ""
+
+    async def test_missing_current_day_still_updates_future_days(self, create_engine, mock_ha_interface, mock_logger):
+        """Future days should be refreshed even if the provider no longer returns today."""
+
+        engine = create_engine()
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 18.0), (30.0, 18.0))
+        await self._gather(engine, self.DAY_1)
+        mock_ha_interface.get_daily_forecast_bundle = AsyncMock(
+            return_value=create_forecast_bundle((19.0, 18.0), base_date=self.DAY_2.date())
+        )
+        sensor_data, message = await self._gather(engine, self.DAY_1)
+
+        assert sensor_data.temp_max == 27.0
+        assert sensor_data.temperature_assessment.forecast_max == 19.0
+        assert sensor_data.temp_hot is False
+        assert message == "Weather forecast unavailable, continuing with last known forecast temperatures"
+        mock_logger.warning.assert_called_once_with(
+            "Could not extract forecast maximum temperature from %s for %s", "weather.test", "2026-05-26"
+        )
+
+    async def test_missing_current_day_low_is_logged_once(self, create_engine, mock_ha_interface, mock_logger):
+        """Only today's missing low is worth a warning."""
+
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, None), (28.0, None))
+
+        sensor_data, message = await self._gather(create_engine(), self.DAY_1)
+
+        assert sensor_data.temp_hot is True
+        assert message == ""
+        mock_logger.warning.assert_called_once()
+
+    async def test_future_forecast_expires_without_current_day_extrema(self, create_engine, mock_ha_interface):
+        """Yesterday's forecast must not be reused, even if yesterday's own temperatures were never known."""
+
+        engine = create_engine()
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((None, None), (28.0, 18.0), (29.0, 18.0), (30.0, 18.0))
+        first_sensor_data, _ = await self._gather(engine, self.DAY_1)
+        assert first_sensor_data.temp_hot is None
+        assert engine._current_day_temperature_extrema is None
+        assert len(engine._weather_snapshot.future_forecasts) == 3
+
+        self._fail_forecast(mock_ha_interface)
+        sensor_data, _ = await self._gather(engine, self.DAY_2)
+
+        assert engine._weather_snapshot.future_forecasts == ()
+        assert engine._weather_snapshot.future_forecasts_date is None
+        assert sensor_data.temp_hot is None
+
+    @pytest.mark.parametrize("restored_min", ["cool", True, float("nan"), float("-inf")])
+    async def test_restore_ignores_unusable_minimum(self, create_engine, mock_ha_interface, restored_min):
+        """An unusable stored low should be dropped without discarding the stored high."""
+
+        engine = create_engine()
+        engine.restore_current_day_temperature_extrema({"date": "2026-05-26", "temp_max": 28.0, "temp_min": restored_min})
+        assert engine._current_day_temperature_extrema == CurrentDayTemperatureExtrema(date(2026, 5, 26), 28.0, None)
+
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((26.0, 17.0))
+        sensor_data, _ = await self._gather(engine, self.DAY_1)
+
+        assert (sensor_data.temp_max, sensor_data.temp_min) == (28.0, 17.0)
+        assert sensor_data.temp_hot is True
+
+    @pytest.mark.parametrize("restored_max", [True, float("nan"), float("inf")])
+    async def test_restore_recovers_from_unusable_maximum(self, create_engine, mock_ha_interface, restored_max):
+        """The next forecast should replace a discarded stored high."""
+
+        engine = create_engine()
+        engine.restore_current_day_temperature_extrema({"date": "2026-05-26", "temp_max": restored_max, "temp_min": 5.0})
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((26.0, 17.0))
+        sensor_data, message = await self._gather(engine, self.DAY_1)
+
+        assert (sensor_data.temp_max, sensor_data.temp_min) == (26.0, 17.0)
+        assert sensor_data.temp_hot is True
+        assert message == ""
+
+    async def test_run_publishes_assessment_without_current_day_low(self, create_engine, mock_ha_interface):
+        """Without today's low, the values derived from it should be unavailable, not zero."""
+
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((26.0, None), (20.0, 14.0))
+
+        with patch(
+            "custom_components.smart_cover_automation.automation_engine.CoverAutomation.process", AsyncMock(return_value=CoverState())
+        ):
+            with patch("homeassistant.util.dt.now", return_value=self.DAY_1):
+                result = await create_engine().run({"cover.test": MagicMock()})
+
+        assert result.temp_effective_max == pytest.approx(23.0)
+        assert result.heat_protection_forecast_weight_max == pytest.approx(50.0)
+        assert result.temp_forecast_min == 14.0
+        assert result.temp_effective_min is None
+        assert result.heat_protection_forecast_weight_min is None
+
+    async def test_pre_close_without_target_day_low_uses_high_only(self, create_engine, mock_logger):
+        """A missing low on the next morning should be logged but not prevent pre-close."""
+
+        bundle = create_forecast_bundle((28.0, None), base_date=self.DAY_2.date())
+        with patch("homeassistant.util.dt.now", return_value=self.BLOCK_START):
+            sensor_data, message = await create_engine()._build_blocked_time_range_pre_close_sensor_data(bundle)
+
+        assert sensor_data is not None
+        assert sensor_data.temp_hot is True
+        assert message == ""
+        mock_logger.warning.assert_called_once_with(
+            "Could not extract forecast minimum temperature from %s for %s. Continuing with daily max only.", "weather.test", "2026-05-27"
+        )
+
+    async def test_run_publishes_assessment_despite_external_control(self, create_engine, mock_ha_interface, mock_logger):
+        """External control should override the decision but not the diagnostic values."""
+
+        engine = create_engine(**{const.SWITCH_KEY_WEATHER_HOT_EXTERNAL_CONTROL: True})
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((26.0, 18.0), (20.0, 14.0), (20.0, None), (20.0, None))
+
+        with patch(
+            "custom_components.smart_cover_automation.automation_engine.CoverAutomation.process", AsyncMock(return_value=CoverState())
+        ):
+            with patch("homeassistant.util.dt.now", return_value=self.DAY_1):
+                result = await engine.run({"cover.test": MagicMock()})
+
+        assert result.temp_hot is True
+        assert (result.temp_current_max, result.temp_current_min) == (26.0, 18.0)
+        assert (result.temp_forecast_max, result.temp_forecast_min) == (20.0, 14.0)
+        assert (result.temp_effective_max, result.temp_effective_min) == pytest.approx((22.0, 16.0))
+        assert result.heat_protection_forecast_weight_max == pytest.approx(200 / 3)
+        assert result.heat_protection_forecast_weight_min == pytest.approx(50.0)
+        info_logs = " ".join(str(log_call.args[0]) for log_call in mock_logger.info.call_args_list)
+        assert "'temp_effective_max': " in info_logs
+        assert "'heat_protection_forecast_influence': 100" in info_logs
+
+    @pytest.mark.parametrize(
+        "mode,forecast_available,expected_pre_close",
+        [
+            (const.HeatProtectionMode.AUTO, True, True),
+            (const.HeatProtectionMode.AUTO, False, False),
+            (const.HeatProtectionMode.FORCED_SUNNY_WINDOWS, False, True),
+            (const.HeatProtectionMode.FORCED_ALL_WINDOWS, False, True),
+        ],
+    )
+    async def test_blocked_time_start_fetches_forecast_once(
+        self, create_engine, mock_ha_interface, mode, forecast_available, expected_pre_close
+    ):
+        """Pre-close should share the run's forecast request, whether it succeeds or fails."""
+
+        engine = create_engine(heat_protection_mode=mode.value)
+        states = {"cover.test": MagicMock()}
+
+        with patch(
+            "custom_components.smart_cover_automation.automation_engine.CoverAutomation.process", AsyncMock(return_value=CoverState())
+        ) as mock_process:
+            with patch("homeassistant.util.dt.now", return_value=self.DAY_1):
+                await engine.run(states)
+            mock_process.reset_mock()
+            if forecast_available:
+                mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock(*[(28.0, 18.0)] * 5)
+            else:
+                self._fail_forecast(mock_ha_interface)
+            with patch("homeassistant.util.dt.now", return_value=self.BLOCK_START):
+                await engine.run(states)
+
+        mock_ha_interface.get_daily_forecast_bundle.assert_awaited_once()
+        assert mock_process.await_count == (1 if expected_pre_close else 0)
+        if expected_pre_close:
+            assert mock_process.await_args is not None
+            pre_close_sensor_data = mock_process.await_args.args[1]
+            assert pre_close_sensor_data.pre_closing is True
+            assert pre_close_sensor_data.sun_samples == ((180.0, 45.0),)
+
+    @pytest.mark.parametrize(
+        "highs,expected_hot,expected_effective_max",
+        [
+            pytest.param([26.0, 26.0, 18.0], True, 24.0, id="last-day-not-yet-available"),
+            pytest.param([26.0, 26.0, 18.0, 18.0], False, 70 / 3, id="full-horizon"),
+        ],
+    )
+    async def test_pre_close_and_daytime_agree_on_same_forecast(
+        self, create_engine, mock_ha_interface, highs, expected_hot, expected_effective_max
+    ):
+        """Pre-close should evaluate the next morning exactly as daytime automation will."""
+
+        bundle = create_forecast_bundle(*[(high, 18.0) for high in highs], base_date=self.DAY_2.date())
+        with patch("homeassistant.util.dt.now", return_value=self.BLOCK_START):
+            pre_close_sensor_data, _ = await create_engine()._build_blocked_time_range_pre_close_sensor_data(bundle)
+        mock_ha_interface.get_daily_forecast_bundle = AsyncMock(return_value=bundle)
+        daytime_sensor_data, _ = await self._gather(create_engine(), self.DAY_2)
+
+        assert pre_close_sensor_data is not None
+        assert pre_close_sensor_data.temp_hot is expected_hot
+        assert pre_close_sensor_data.temperature_assessment is not None
+        assert pre_close_sensor_data.temperature_assessment.effective_max == pytest.approx(expected_effective_max)
+        assert daytime_sensor_data.temperature_assessment == pre_close_sensor_data.temperature_assessment
 
 
 class TestCheckGlobalConditions:
@@ -1790,7 +2139,7 @@ class TestRunMethod:
         """Test that sensor data is stored in the result."""
         # Configure mocks
         mock_ha_interface.get_sun_data.return_value = (180.0, 45.0)
-        mock_ha_interface.get_daily_temperature_extrema.return_value = (25.0, 18.0)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((25.0, 18.0))
         mock_ha_interface.get_weather_condition.return_value = "sunny"
 
         # Call run

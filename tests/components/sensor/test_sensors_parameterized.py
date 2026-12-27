@@ -8,6 +8,7 @@ Sensors tested:
 - SunAzimuthSensor (data-based)
 - SunElevationSensor (data-based)
 - TempCurrentMaxSensor (data-based)
+- HeatProtectionForecastSensor (data-based, one per description)
 - EveningClosureTimeSensor (config-based)
 
 Note: AutomationDisabledTimeRangeSensor has unique complex behavior and is
@@ -17,6 +18,7 @@ tested separately in test_automation_disabled_time_range.py
 from __future__ import annotations
 
 from datetime import time
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
@@ -25,8 +27,10 @@ import pytest
 from custom_components.smart_cover_automation import const
 from custom_components.smart_cover_automation.data import CoordinatorData
 from custom_components.smart_cover_automation.sensor import (
+    HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS,
     EveningClosureModeSensor,
     EveningClosureTimeSensor,
+    HeatProtectionForecastSensor,
     MorningOpeningModeSensor,
     MorningOpeningTimeSensor,
     SunAzimuthSensor,
@@ -93,6 +97,30 @@ SENSOR_CONFIGS = [
     },
 ]
 
+# Expected (icon, unit, device class) of the sensors that share one class
+HEAT_PROTECTION_FORECAST_SENSOR_PROPERTIES = {
+    "temp_effective_max": ("mdi:thermometer-chevron-up", "°C", "temperature"),
+    "temp_effective_min": ("mdi:thermometer-chevron-down", "°C", "temperature"),
+    "temp_forecast_max": ("mdi:thermometer-chevron-up", "°C", "temperature"),
+    "temp_forecast_min": ("mdi:thermometer-chevron-down", "°C", "temperature"),
+    "heat_protection_forecast_weight_max": ("mdi:scale-balance", "%", None),
+    "heat_protection_forecast_weight_min": ("mdi:scale-balance", "%", None),
+}
+SENSOR_CONFIGS += [
+    {
+        "sensor_class": partial(HeatProtectionForecastSensor, entity_description=description),
+        "key": description.key,
+        "translation_key": description.key,
+        "data_attribute": description.key,
+        "icon": HEAT_PROTECTION_FORECAST_SENSOR_PROPERTIES[description.key][0],
+        "native_unit_of_measurement": HEAT_PROTECTION_FORECAST_SENSOR_PROPERTIES[description.key][1],
+        "device_class": HEAT_PROTECTION_FORECAST_SENSOR_PROPERTIES[description.key][2],
+        "type": "data_based",
+        "test_values": [0.0, 23.33],
+    }
+    for description in HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS
+]
+
 
 #
 # test_sensor_entity_properties
@@ -149,17 +177,14 @@ async def test_sensor_availability(mock_coordinator_basic: DataUpdateCoordinator
 #
 # test_data_based_sensor_with_valid_data
 #
-def _data_value_id(val):
-    """Generate test ID for data-based sensor value tests."""
-    if isinstance(val, tuple) and len(val) == 2:
-        return f"{val[0]['key']}_{val[1]}"
-    return str(val)
-
-
 @pytest.mark.parametrize(
     "config,test_value",
-    [(config, value) for config in SENSOR_CONFIGS if config["type"] == "data_based" for value in config["test_values"]],
-    ids=_data_value_id,
+    [
+        pytest.param(config, value, id=f"{config['key']}_{value}")
+        for config in SENSOR_CONFIGS
+        if config["type"] == "data_based"
+        for value in config["test_values"]
+    ],
 )
 async def test_data_based_sensor_with_valid_data(
     mock_coordinator_basic: DataUpdateCoordinator,
@@ -189,29 +214,17 @@ async def test_data_based_sensor_with_valid_data(
 #
 # test_data_based_sensor_with_missing_data
 #
-def _missing_data_id(val):
-    """Generate test ID for missing data tests."""
-    if isinstance(val, tuple) and len(val) == 2:
-        config, data = val
-        if data is None:
-            return f"{config['key']}_None"
-        if isinstance(data, CoordinatorData):
-            return f"{config['key']}_missing"
-    return str(val)
-
-
 @pytest.mark.parametrize(
     "config,coordinator_data",
     [
-        (config, data)
+        pytest.param(config, data, id=f"{config['key']}_{data_id}")
         for config in SENSOR_CONFIGS
         if config["type"] == "data_based"
-        for data in [
-            None,  # No data at all
-            CoordinatorData(covers={}),  # Empty data (missing attribute)
+        for data, data_id in [
+            (None, "None"),  # No data at all
+            (CoordinatorData(covers={}), "missing"),  # Empty data (missing attribute)
         ]
     ],
-    ids=_missing_data_id,
 )
 async def test_data_based_sensor_with_missing_data(
     mock_coordinator_basic: DataUpdateCoordinator,
@@ -239,19 +252,14 @@ async def test_data_based_sensor_with_missing_data(
 #
 # test_config_based_sensor_values
 #
-def _config_value_id(val):
-    """Generate test ID for config-based sensor value tests."""
-    if isinstance(val, tuple) and len(val) == 2:
-        config, value_pair = val
-        if isinstance(value_pair, tuple) and len(value_pair) == 2:
-            return f"{config['key']}_{value_pair[0]}_{value_pair[1]}"
-    return str(val)
-
-
 @pytest.mark.parametrize(
     "config,test_value_pair",
-    [(config, value_pair) for config in SENSOR_CONFIGS if config["type"] == "config_based" for value_pair in config["test_values"]],
-    ids=_config_value_id,
+    [
+        pytest.param(config, value_pair, id=f"{config['key']}_{value_pair[0]}_{value_pair[1]}")
+        for config in SENSOR_CONFIGS
+        if config["type"] == "config_based"
+        for value_pair in config["test_values"]
+    ],
 )
 async def test_config_based_sensor_values(
     mock_coordinator_basic: DataUpdateCoordinator,

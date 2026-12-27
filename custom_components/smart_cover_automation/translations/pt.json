@@ -321,6 +321,24 @@
             },
             "temp_current_min": {
                 "name": "Temperatura: mínima de hoje"
+            },
+            "temp_effective_max": {
+                "name": "Temperatura: máxima efetiva"
+            },
+            "temp_effective_min": {
+                "name": "Temperatura: mínima efetiva"
+            },
+            "temp_forecast_max": {
+                "name": "Temperatura: máxima prevista (3 dias)"
+            },
+            "temp_forecast_min": {
+                "name": "Temperatura: mínima prevista (3 dias)"
+            },
+            "heat_protection_forecast_weight_max": {
+                "name": "Proteção contra o calor: peso aplicado da previsão (máx.)"
+            },
+            "heat_protection_forecast_weight_min": {
+                "name": "Proteção contra o calor: peso aplicado da previsão (mín.)"
             }
         },
         "time": {
@@ -367,6 +385,9 @@
             },
             "daily_min_temperature_threshold": {
                 "name": "Proteção contra o calor: mín. temperatura mínima diária"
+            },
+            "heat_protection_forecast_influence": {
+                "name": "Proteção contra o calor: influência da previsão"
             },
             "daytime_external_position": {
                 "name": "Posição diurna da persiana: controlo externo"

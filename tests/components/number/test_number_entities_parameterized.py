@@ -13,13 +13,14 @@ from unittest.mock import Mock
 
 import pytest
 from homeassistant.components.number import NumberDeviceClass, NumberMode
-from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.helpers.entity import Entity
 
 from custom_components.smart_cover_automation.config import ConfKeys
 from custom_components.smart_cover_automation.const import (
     NUMBER_KEY_DAILY_MAX_TEMPERATURE_THRESHOLD,
     NUMBER_KEY_DAILY_MIN_TEMPERATURE_THRESHOLD,
+    NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE,
     NUMBER_KEY_MANUAL_OVERRIDE_DURATION,
     NUMBER_KEY_SUN_AZIMUTH_TOLERANCE,
     NUMBER_KEY_SUN_ELEVATION_MAX,
@@ -30,6 +31,7 @@ from custom_components.smart_cover_automation.data import IntegrationConfigEntry
 from custom_components.smart_cover_automation.number import (
     DailyMaxTemperatureThresholdNumber,
     DailyMinTemperatureThresholdNumber,
+    HeatProtectionForecastInfluenceNumber,
     ManualOverrideDurationNumber,
     SunAzimuthToleranceNumber,
     SunElevationMaxNumber,
@@ -171,6 +173,27 @@ ENTITY_CONFIGS = [
         "entity_index": 5,
         "has_conversion": False,
     },
+    {
+        "id": "heat_protection_forecast_influence",
+        "class": HeatProtectionForecastInfluenceNumber,
+        "key": NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE,
+        "config_key": ConfKeys.HEAT_PROTECTION_FORECAST_INFLUENCE.value,
+        "translation_key": NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE,
+        "icon": "mdi:calendar-range",
+        "entity_category": EntityCategory.CONFIG,
+        "device_class": None,
+        "min_value": 0,
+        "max_value": 100,
+        "step": 5,
+        "mode": NumberMode.SLIDER,
+        "unit": PERCENTAGE,
+        "default_value": 0.0,
+        "test_values": [0, 5, 50, 100],
+        "boundary_min": 0,
+        "boundary_max": 100,
+        "entity_index": 6,
+        "has_conversion": False,
+    },
 ]
 
 
@@ -256,7 +279,7 @@ async def test_number_entity_native_value_returns_config_value(
         expected_displayed = 60.0  # Displayed as 60 minutes
     else:
         # For entities without conversion
-        test_value_stored = 25 if entity_config["step"] == 1 else 28.5
+        test_value_stored = 25 if entity_config["step"] >= 1 else 28.5
         expected_displayed = float(test_value_stored)
 
     mock_config_entry_basic.options[entity_config["config_key"]] = test_value_stored
@@ -326,7 +349,7 @@ async def test_number_entity_async_set_native_value(mock_hass_with_spec, mock_co
         expected_stored = 2700  # 45 * 60 seconds
     else:
         initial_stored = entity_config["boundary_min"]
-        new_displayed = 50.0 if entity_config["step"] == 1 else 30.0
+        new_displayed = 50.0 if entity_config["step"] >= 1 else 30.0
         expected_stored = new_displayed
 
     mock_config_entry_basic.options[entity_config["config_key"]] = initial_stored
@@ -379,7 +402,7 @@ async def test_number_entity_async_set_native_value_preserves_other_options(
         expected_stored = 3600  # 60 * 60 seconds
     else:
         initial_value = entity_config["boundary_min"]
-        new_value = 75.0 if entity_config["step"] == 1 else 32.5
+        new_value = 75.0 if entity_config["step"] >= 1 else 32.5
         expected_stored = new_value
 
     mock_config_entry_basic.options[entity_config["config_key"]] = initial_value

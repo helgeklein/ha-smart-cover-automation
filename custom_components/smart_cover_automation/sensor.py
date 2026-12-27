@@ -9,23 +9,31 @@ The sensors that appear in Home Assistant are:
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import time
 from typing import TYPE_CHECKING
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription
-from homeassistant.const import EntityCategory, UnitOfTemperature
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTemperature
 
 from .config import resolve_effective_blocked_time_range_bounds
 from .const import (
     SENSOR_KEY_AUTOMATION_DISABLED_TIME_RANGE,
     SENSOR_KEY_EVENING_CLOSURE_MODE,
     SENSOR_KEY_EVENING_CLOSURE_TIME,
+    SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MAX,
+    SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MIN,
     SENSOR_KEY_MORNING_OPENING_MODE,
     SENSOR_KEY_MORNING_OPENING_TIME,
     SENSOR_KEY_SUN_AZIMUTH,
     SENSOR_KEY_SUN_ELEVATION,
     SENSOR_KEY_TEMP_CURRENT_MAX,
     SENSOR_KEY_TEMP_CURRENT_MIN,
+    SENSOR_KEY_TEMP_EFFECTIVE_MAX,
+    SENSOR_KEY_TEMP_EFFECTIVE_MIN,
+    SENSOR_KEY_TEMP_FORECAST_MAX,
+    SENSOR_KEY_TEMP_FORECAST_MIN,
     TIME_KEY_EVENING_CLOSURE_EXTERNAL_TIME,
     TIME_KEY_MORNING_OPENING_EXTERNAL_TIME,
     EveningClosureMode,
@@ -38,7 +46,7 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import DataUpdateCoordinator
-    from .data import IntegrationConfigEntry
+    from .data import CoordinatorData, IntegrationConfigEntry
 
 
 #
@@ -72,6 +80,7 @@ async def async_setup_entry(
         SunElevationSensor(coordinator),
         TempCurrentMaxSensor(coordinator),
         TempCurrentMinSensor(coordinator),
+        *[HeatProtectionForecastSensor(coordinator, description) for description in HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS],
     ]
 
     async_add_entities(entities)
@@ -491,5 +500,96 @@ class TempCurrentMinSensor(IntegrationSensor):
         """
         if self.coordinator.data:
             return self.coordinator.data.temp_current_min
+        else:
+            return None
+
+
+#
+# HeatProtectionForecastSensorDescription
+#
+@dataclass(frozen=True, kw_only=True)
+class HeatProtectionForecastSensorDescription(SensorEntityDescription):
+    """Describes a diagnostic sensor of the forecast-aware heat protection evaluation."""
+
+    value_fn: Callable[[CoordinatorData], float | None]
+
+
+# We're not setting state_class (SensorStateClass) to avoid cluttering long-term statistics
+HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS: tuple[HeatProtectionForecastSensorDescription, ...] = (
+    HeatProtectionForecastSensorDescription(
+        key=SENSOR_KEY_TEMP_EFFECTIVE_MAX,
+        translation_key=SENSOR_KEY_TEMP_EFFECTIVE_MAX,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        icon="mdi:thermometer-chevron-up",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda data: data.temp_effective_max,
+    ),
+    HeatProtectionForecastSensorDescription(
+        key=SENSOR_KEY_TEMP_EFFECTIVE_MIN,
+        translation_key=SENSOR_KEY_TEMP_EFFECTIVE_MIN,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        icon="mdi:thermometer-chevron-down",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda data: data.temp_effective_min,
+    ),
+    HeatProtectionForecastSensorDescription(
+        key=SENSOR_KEY_TEMP_FORECAST_MAX,
+        translation_key=SENSOR_KEY_TEMP_FORECAST_MAX,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        icon="mdi:thermometer-chevron-up",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda data: data.temp_forecast_max,
+    ),
+    HeatProtectionForecastSensorDescription(
+        key=SENSOR_KEY_TEMP_FORECAST_MIN,
+        translation_key=SENSOR_KEY_TEMP_FORECAST_MIN,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        icon="mdi:thermometer-chevron-down",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda data: data.temp_forecast_min,
+    ),
+    HeatProtectionForecastSensorDescription(
+        key=SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MAX,
+        translation_key=SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MAX,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:scale-balance",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=lambda data: data.heat_protection_forecast_weight_max,
+    ),
+    HeatProtectionForecastSensorDescription(
+        key=SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MIN,
+        translation_key=SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MIN,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:scale-balance",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=lambda data: data.heat_protection_forecast_weight_min,
+    ),
+)
+
+
+#
+# HeatProtectionForecastSensor
+#
+class HeatProtectionForecastSensor(IntegrationSensor):
+    """Sensor that reports one value of the forecast-aware heat protection evaluation."""
+
+    entity_description: HeatProtectionForecastSensorDescription
+
+    @property
+    def native_value(self) -> float | None:  # pyright: ignore
+        """Return the described value, or None if it is unavailable."""
+
+        if self.coordinator.data:
+            return self.entity_description.value_fn(self.coordinator.data)
         else:
             return None

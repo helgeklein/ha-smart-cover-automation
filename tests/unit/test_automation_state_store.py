@@ -168,6 +168,8 @@ class TestAutomationStateStore:
             {STORAGE_KEY_CURRENT_DAY_TEMPERATURE_EXTREMA: {"date": None, "temp_max": 29.0, "temp_min": 18.0}},
             {STORAGE_KEY_CURRENT_DAY_TEMPERATURE_EXTREMA: {"date": "2026-05-26", "temp_max": None, "temp_min": 18.0}},
             {STORAGE_KEY_CURRENT_DAY_TEMPERATURE_EXTREMA: {"date": "2026-05-26", "temp_max": 29.0, "temp_min": "18"}},
+            {STORAGE_KEY_CURRENT_DAY_TEMPERATURE_EXTREMA: {"date": "2026-05-26", "temp_max": True, "temp_min": 18.0}},
+            {STORAGE_KEY_CURRENT_DAY_TEMPERATURE_EXTREMA: {"date": "2026-05-26", "temp_max": 29.0, "temp_min": False}},
         ],
     )
     async def test_load_current_day_extrema_rejects_invalid_payloads(

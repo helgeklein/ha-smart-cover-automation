@@ -25,6 +25,7 @@ from custom_components.smart_cover_automation.number import (
     GlobalExternalDaytimePositionNumber,
     GlobalExternalTiltDayNumber,
     GlobalExternalTiltNightNumber,
+    HeatProtectionForecastInfluenceNumber,
     ManualOverrideDurationNumber,
     SunAzimuthToleranceNumber,
     SunElevationMaxNumber,
@@ -43,6 +44,7 @@ async def test_async_setup_entry_creates_all_numbers(mock_coordinator_basic: Dat
     Verifies that the setup function creates instances of:
     - DailyMaxTemperatureThresholdNumber
     - DailyMinTemperatureThresholdNumber
+    - HeatProtectionForecastInfluenceNumber
 
     Coverage target: number.py lines 31-54
     """
@@ -67,8 +69,8 @@ async def test_async_setup_entry_creates_all_numbers(mock_coordinator_basic: Dat
     # Get the list of entities that were passed to async_add_entities
     entities_list = mock_add_entities.call_args[0][0]
 
-    # Verify we have exactly 6 entities
-    assert len(entities_list) == 6
+    # Verify we have exactly 7 entities
+    assert len(entities_list) == 7
 
     # Verify entity types (alphabetically ordered)
     assert isinstance(entities_list[0], ManualOverrideDurationNumber)
@@ -77,6 +79,7 @@ async def test_async_setup_entry_creates_all_numbers(mock_coordinator_basic: Dat
     assert isinstance(entities_list[3], SunElevationMaxNumber)
     assert isinstance(entities_list[4], DailyMaxTemperatureThresholdNumber)
     assert isinstance(entities_list[5], DailyMinTemperatureThresholdNumber)
+    assert isinstance(entities_list[6], HeatProtectionForecastInfluenceNumber)
 
 
 async def test_async_setup_entry_entities_use_coordinator(mock_coordinator_basic: DataUpdateCoordinator) -> None:
@@ -147,7 +150,7 @@ async def test_async_setup_entry_with_real_hass_instance(
     )
 
     # Should have 6 number entities
-    assert len(captured) == 6
+    assert len(captured) == 7
     assert isinstance(captured[0], ManualOverrideDurationNumber)
     assert isinstance(captured[1], SunAzimuthToleranceNumber)
     assert isinstance(captured[2], SunElevationThresholdNumber)
@@ -182,11 +185,11 @@ async def test_async_setup_entry_adds_external_tilt_numbers_when_modes_external(
 
     await async_setup_entry(mock_coordinator_basic.hass, entry, add_entities)
 
-    assert len(captured) == 10
-    assert isinstance(captured[6], GlobalExternalTiltDayNumber)
-    assert isinstance(captured[7], GlobalExternalTiltNightNumber)
-    assert isinstance(captured[8], CoverExternalTiltDayNumber)
-    assert isinstance(captured[9], CoverExternalTiltNightNumber)
+    assert len(captured) == 11
+    assert isinstance(captured[7], GlobalExternalTiltDayNumber)
+    assert isinstance(captured[8], GlobalExternalTiltNightNumber)
+    assert isinstance(captured[9], CoverExternalTiltDayNumber)
+    assert isinstance(captured[10], CoverExternalTiltNightNumber)
 
 
 async def test_async_setup_entry_adds_global_and_per_cover_external_daytime_position_numbers(
@@ -213,9 +216,9 @@ async def test_async_setup_entry_adds_global_and_per_cover_external_daytime_posi
 
     await async_setup_entry(mock_coordinator_basic.hass, entry, add_entities)
 
-    assert len(captured) == 8
-    assert isinstance(captured[6], GlobalExternalDaytimePositionNumber)
-    assert isinstance(captured[7], CoverExternalDaytimePositionNumber)
+    assert len(captured) == 9
+    assert isinstance(captured[7], GlobalExternalDaytimePositionNumber)
+    assert isinstance(captured[8], CoverExternalDaytimePositionNumber)
 
 
 async def test_async_setup_entry_skips_per_cover_external_tilt_numbers_without_tilt_support(
@@ -247,8 +250,8 @@ async def test_async_setup_entry_skips_per_cover_external_tilt_numbers_without_t
 
     await async_setup_entry(mock_coordinator_basic.hass, entry, add_entities)
 
-    assert len(captured) == 8
-    assert isinstance(captured[6], GlobalExternalTiltDayNumber)
-    assert isinstance(captured[7], GlobalExternalTiltNightNumber)
+    assert len(captured) == 9
+    assert isinstance(captured[7], GlobalExternalTiltDayNumber)
+    assert isinstance(captured[8], GlobalExternalTiltNightNumber)
     assert not any(isinstance(entity, CoverExternalTiltDayNumber) for entity in captured)
     assert not any(isinstance(entity, CoverExternalTiltNightNumber) for entity in captured)
