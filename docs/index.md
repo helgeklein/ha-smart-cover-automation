@@ -25,6 +25,7 @@ A Home Assistant integration to automate the control of your smart home's window
     - The automation takes into account:
         - Is the sun shining or is it cloudy?
         - Is it a hot day?
+        - Optionally: how hot are the next three days going to be?
         - Is the sun in a position to shine on a given window?
 - **Tilt angle control and flexibility:**
     - Automatic: block direct sunlight but allow seeing through as much as possible.
