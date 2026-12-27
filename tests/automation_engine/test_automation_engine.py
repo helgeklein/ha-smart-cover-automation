@@ -1212,6 +1212,41 @@ class TestForecastInfluence:
         assert sensor_data.temperature_assessment == first_sensor_data.temperature_assessment
         assert message == "Weather forecast unavailable, continuing with last known forecast temperatures"
 
+    @pytest.mark.parametrize(
+        "degraded_bundle",
+        [
+            pytest.param(create_forecast_bundle((25.0, 18.0), base_date=date(2026, 5, 25)), id="only-past-days"),
+            pytest.param(create_forecast_bundle(*[(None, None)] * 4, base_date=date(2026, 5, 26)), id="no-temperatures"),
+        ],
+    )
+    async def test_forecast_without_usable_temperatures_keeps_forecast_of_same_day(self, create_engine, mock_ha_interface, degraded_bundle):
+        """A dated response without relevant temperatures should be treated like a failed fetch."""
+
+        engine = create_engine()
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 18.0), (20.0, 18.0), (19.0, 18.0), (19.0, 18.0))
+        first_sensor_data, _ = await self._gather(engine, self.DAY_1)
+        assert first_sensor_data.temp_hot is False
+
+        mock_ha_interface.get_daily_forecast_bundle = AsyncMock(return_value=degraded_bundle)
+        sensor_data, message = await self._gather(engine, self.DAY_1)
+
+        assert sensor_data.temp_hot is False
+        assert sensor_data.temperature_assessment == first_sensor_data.temperature_assessment
+        assert message == "Weather forecast unavailable, continuing with last known forecast temperatures"
+
+    async def test_forecast_with_current_day_only_clears_future_days(self, create_engine, mock_ha_interface):
+        """A valid forecast without future days should replace the earlier one."""
+
+        engine = create_engine()
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 18.0), (20.0, 18.0))
+        await self._gather(engine, self.DAY_1)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((27.0, 18.0))
+        sensor_data, message = await self._gather(engine, self.DAY_1)
+
+        assert sensor_data.temperature_assessment.forecast_max is None
+        assert sensor_data.temp_hot is True
+        assert message == ""
+
     async def test_missing_current_day_still_updates_future_days(self, create_engine, mock_ha_interface, mock_logger):
         """Future days should be refreshed even if the provider no longer returns today."""
 
@@ -1272,6 +1307,50 @@ class TestForecastInfluence:
 
         assert (sensor_data.temp_max, sensor_data.temp_min) == (28.0, 17.0)
         assert sensor_data.temp_hot is True
+
+    @pytest.mark.parametrize("restored_max", [True, float("nan"), float("inf")])
+    async def test_restore_recovers_from_unusable_maximum(self, create_engine, mock_ha_interface, restored_max):
+        """The next forecast should replace a discarded stored high."""
+
+        engine = create_engine()
+        engine.restore_current_day_temperature_extrema({"date": "2026-05-26", "temp_max": restored_max, "temp_min": 5.0})
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((26.0, 17.0))
+        sensor_data, message = await self._gather(engine, self.DAY_1)
+
+        assert (sensor_data.temp_max, sensor_data.temp_min) == (26.0, 17.0)
+        assert sensor_data.temp_hot is True
+        assert message == ""
+
+    async def test_run_publishes_assessment_without_current_day_low(self, create_engine, mock_ha_interface):
+        """Without today's low, the values derived from it should be unavailable, not zero."""
+
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((26.0, None), (20.0, 14.0))
+
+        with patch(
+            "custom_components.smart_cover_automation.automation_engine.CoverAutomation.process", AsyncMock(return_value=CoverState())
+        ):
+            with patch("homeassistant.util.dt.now", return_value=self.DAY_1):
+                result = await create_engine().run({"cover.test": MagicMock()})
+
+        assert result.temp_effective_max == pytest.approx(23.0)
+        assert result.heat_protection_forecast_weight_max == pytest.approx(50.0)
+        assert result.temp_forecast_min == 14.0
+        assert result.temp_effective_min is None
+        assert result.heat_protection_forecast_weight_min is None
+
+    async def test_pre_close_without_target_day_low_uses_high_only(self, create_engine, mock_logger):
+        """A missing low on the next morning should be logged but not prevent pre-close."""
+
+        bundle = create_forecast_bundle((28.0, None), base_date=self.DAY_2.date())
+        with patch("homeassistant.util.dt.now", return_value=self.BLOCK_START):
+            sensor_data, message = await create_engine()._build_blocked_time_range_pre_close_sensor_data(bundle)
+
+        assert sensor_data is not None
+        assert sensor_data.temp_hot is True
+        assert message == ""
+        mock_logger.warning.assert_called_once_with(
+            "Could not extract forecast minimum temperature from %s for %s. Continuing with daily max only.", "weather.test", "2026-05-27"
+        )
 
     async def test_run_publishes_assessment_despite_external_control(self, create_engine, mock_ha_interface, mock_logger):
         """External control should override the decision but not the diagnostic values."""

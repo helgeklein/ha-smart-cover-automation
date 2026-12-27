@@ -560,7 +560,7 @@ class TestSensorDataFlow:
         """Moving the slider refreshes all forecast sensors without a reload."""
 
         entry = _create_config_entry(hass)
-        await _setup_integration(hass, entry)
+        await _setup_integration(hass, entry, temp_max=26.0)
         coordinator = _get_coordinator(hass, entry)
 
         def _sensor_values() -> dict[str, float]:
@@ -583,14 +583,13 @@ class TestSensorDataFlow:
             await coordinator.async_refresh()
             await hass.async_block_till_done()
             assert _sensor_values() == {
-                "temp_effective_max": coordinator.data.temp_current_max,
+                "temp_effective_max": 26.0,
                 "temp_effective_min": 18.0,
                 "temp_forecast_max": 20.0,
                 "temp_forecast_min": 15.0,
                 "heat_protection_forecast_weight_max": 0.0,
                 "heat_protection_forecast_weight_min": 0.0,
             }
-            today_max = coordinator.data.temp_current_max
 
             await hass.services.async_call("number", "set_value", {"entity_id": slider_entity_id, "value": 100}, blocking=True)
             await hass.async_block_till_done()
@@ -598,7 +597,7 @@ class TestSensorDataFlow:
         assert _get_coordinator(hass, entry) is coordinator
         assert _sensor_values() == pytest.approx(
             {
-                "temp_effective_max": today_max / 3 + 20.0 * 2 / 3,
+                "temp_effective_max": 22.0,
                 "temp_effective_min": 16.0,
                 "temp_forecast_max": 20.0,
                 "temp_forecast_min": 15.0,

@@ -193,11 +193,10 @@ class _Converters:
         if not is_finite_number(v):
             raise ValueError(f"Forecast influence is not a finite number: {v!r}")
 
-        influence = round(float(v))
-        if not HEAT_PROTECTION_FORECAST_INFLUENCE_MIN <= influence <= HEAT_PROTECTION_FORECAST_INFLUENCE_MAX:
+        if not HEAT_PROTECTION_FORECAST_INFLUENCE_MIN <= v <= HEAT_PROTECTION_FORECAST_INFLUENCE_MAX:
             raise ValueError(f"Forecast influence is out of range: {v!r}")
 
-        return influence
+        return round(v)
 
     @staticmethod
     def to_str(v: Any) -> str:

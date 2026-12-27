@@ -294,7 +294,7 @@ class TestConfigurationResolution:
         assert influence == expected
         assert isinstance(influence, int)
 
-    @pytest.mark.parametrize("stored", [-5, 105, True, float("nan"), float("inf"), "invalid", None])
+    @pytest.mark.parametrize("stored", [-5, -0.4, 100.4, 105, True, float("nan"), float("inf"), "invalid", None])
     def test_resolve_heat_protection_forecast_influence_defaults_on_invalid_input(self, stored):
         """Unusable forecast influence values should disable the forecast's influence."""
 

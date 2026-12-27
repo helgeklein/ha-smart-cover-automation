@@ -857,10 +857,6 @@ class AutomationEngine:
 
         current_day_forecast_available = False
         if forecast_bundle is not None:
-            # Unlike the current day's extrema, future days always follow the latest forecast
-            self._weather_snapshot.future_forecasts = forecast_bundle.get_future_temperatures(current_day)
-            self._weather_snapshot.future_forecasts_date = current_day
-
             today_record = forecast_bundle.get_base_day(current_day)
             if today_record is not None and today_record.temp_max is not None:
                 current_day_forecast_available = True
@@ -871,6 +867,13 @@ class AutomationEngine:
                 self._weather_snapshot.temp_min = temp_min
             else:
                 self._log_missing_forecast_maximum(current_day)
+
+            # Unlike the current day's extrema, future days follow the latest forecast. However, a response
+            # without any relevant temperatures (e.g., only past days) must not discard the earlier forecast.
+            future_forecasts = forecast_bundle.get_future_temperatures(current_day)
+            if future_forecasts or current_day_forecast_available:
+                self._weather_snapshot.future_forecasts = future_forecasts
+                self._weather_snapshot.future_forecasts_date = current_day
 
         if not current_day_forecast_available:
             if unexpected_forecast_error:
@@ -911,7 +914,7 @@ class AutomationEngine:
         hot_source = "unavailable"
         assessment: HeatProtectionTemperatureAssessment | None = None
         if temp_max is not None:
-            # If the forecast is unavailable, the snapshot still holds the future days fetched earlier today, if any
+            # If the forecast is unavailable or unusable, the snapshot still holds the future days fetched earlier today, if any
             assessment = self._evaluate_temperature(current_day, temp_max, temp_min, self._weather_snapshot.future_forecasts)
             temp_hot = assessment.temp_hot
             hot_source = "forecast thresholds" if temp_min is not None else "forecast daily max threshold"
