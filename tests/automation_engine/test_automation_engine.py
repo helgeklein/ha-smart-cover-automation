@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime, time, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.util import dt as dt_util
@@ -1184,6 +1185,33 @@ class TestForecastInfluence:
         assert without_influence.temp_hot is True
         assert with_influence.temp_hot is False
         assert with_influence.temp_max == 27.0
+
+    async def test_forecast_days_are_matched_by_local_date(self, create_engine, mock_ha_interface, mock_logger):
+        """Forecast entries in UTC should be assigned to local days before they are blended."""
+
+        from custom_components.smart_cover_automation.ha_interface import HomeAssistantInterface
+
+        # 07:00 in Brisbane is 21:00 UTC on the previous day
+        forecast = [
+            {"datetime": f"2026-05-{day}T21:00:00+00:00", "temperature": high, "templow": 18.0}
+            for day, high in [(25, 26.0), (26, 28.0), (27, 24.0), (28, 18.0), (29, 10.0)]
+        ]
+        hass = MagicMock()
+        hass.states.get.return_value.attributes = {}
+        hass.services.async_call = AsyncMock(return_value={"weather.test": {"forecast": forecast}})
+        real_ha_interface = HomeAssistantInterface(hass, MagicMock(), mock_logger)
+        mock_ha_interface.get_daily_forecast_bundle = real_ha_interface.get_daily_forecast_bundle
+
+        previous = dt_util.get_default_time_zone()
+        dt_util.set_default_time_zone(ZoneInfo("Australia/Brisbane"))
+        try:
+            sensor_data, _ = await self._gather(create_engine(), datetime(2026, 5, 26, 2, 0, tzinfo=timezone.utc))
+        finally:
+            dt_util.set_default_time_zone(previous)
+
+        assert sensor_data.temp_max == 26.0
+        assert sensor_data.temperature_assessment.effective_max == pytest.approx((3 * 26 + 3 * 28 + 2 * 24 + 18) / 9)
+        assert sensor_data.temp_hot is True
 
     async def test_current_day_is_latched_but_future_days_are_not(self, create_engine, mock_ha_interface):
         """A changed forecast should take effect immediately for future days."""

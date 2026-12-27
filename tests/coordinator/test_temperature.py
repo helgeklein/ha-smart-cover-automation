@@ -11,6 +11,7 @@ from homeassistant.components.weather import SERVICE_GET_FORECASTS
 from homeassistant.const import Platform
 from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from custom_components.smart_cover_automation.const import (
     HA_WEATHER_COND_SUNNY,
@@ -101,6 +102,7 @@ class TestFindTodayForecast:
         """Test finding today's forecast by matching a datetime string."""
         today = datetime(2023, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
         mock_dt_util.now.return_value = today
+        mock_dt_util.as_local.side_effect = dt_util.as_local
 
         yesterday_forecast = {"datetime": (today - timedelta(days=1)).isoformat(), "native_temperature": 10}
         today_forecast = {"datetime": today.isoformat(), "native_temperature": 15}

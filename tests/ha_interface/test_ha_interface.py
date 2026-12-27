@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, timezone
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.components.cover import ATTR_POSITION, ATTR_TILT_POSITION, CoverEntityFeature
@@ -31,6 +32,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from custom_components.smart_cover_automation import const
 from custom_components.smart_cover_automation import ha_interface as ha_interface_module
@@ -1440,6 +1442,40 @@ class TestForecastConditionHelpers:
         """Forecast date extraction should support string, datetime, date, and invalid inputs."""
 
         assert ha_interface._extract_forecast_date(forecast) == expected
+
+    @pytest.mark.parametrize(
+        ("time_zone", "forecast_datetime", "expected"),
+        [
+            # Start of the local daytime, in UTC
+            pytest.param("Australia/Brisbane", "2026-05-23T21:00:00+00:00", date(2026, 5, 24), id="east-morning"),
+            pytest.param("Australia/Brisbane", "2026-05-23T21:00:00Z", date(2026, 5, 24), id="east-morning-z-suffix"),
+            pytest.param(
+                "Australia/Brisbane", datetime(2026, 5, 23, 21, 0, tzinfo=timezone.utc), date(2026, 5, 24), id="east-morning-object"
+            ),
+            pytest.param("America/New_York", "2026-05-24T11:00:00+00:00", date(2026, 5, 24), id="west-morning"),
+            # Local midnight, in UTC and with the local offset
+            pytest.param("Europe/Berlin", "2026-05-23T22:00:00+00:00", date(2026, 5, 24), id="east-midnight"),
+            pytest.param("America/New_York", "2026-05-24T04:00:00+00:00", date(2026, 5, 24), id="west-midnight"),
+            pytest.param("Australia/Brisbane", "2026-05-24T00:00:00+10:00", date(2026, 5, 24), id="local-offset"),
+            # Calendar dates
+            pytest.param("America/New_York", "2026-05-24T00:00:00+00:00", date(2026, 5, 24), id="west-utc-midnight"),
+            pytest.param("America/New_York", "2026-05-24T00:00:00Z", date(2026, 5, 24), id="west-utc-midnight-z-suffix"),
+            pytest.param("Australia/Brisbane", "2026-05-24T00:00:00+00:00", date(2026, 5, 24), id="east-utc-midnight"),
+            pytest.param("America/New_York", "2026-05-24", date(2026, 5, 24), id="west-date-only"),
+            pytest.param("Australia/Brisbane", "2026-05-24T21:00:00", date(2026, 5, 24), id="east-without-time-zone"),
+        ],
+    )
+    def test_extract_forecast_date_uses_local_day(
+        self, ha_interface: HomeAssistantInterface, time_zone: str, forecast_datetime: str | datetime, expected: date
+    ) -> None:
+        """Points in time belong to the local day, while entries that only denote a date keep it."""
+
+        previous = dt_util.get_default_time_zone()
+        dt_util.set_default_time_zone(ZoneInfo(time_zone))
+        try:
+            assert ha_interface._extract_forecast_date({"datetime": forecast_datetime}) == expected
+        finally:
+            dt_util.set_default_time_zone(previous)
 
     def test_extract_forecast_condition_prefers_native_condition(self, ha_interface: HomeAssistantInterface) -> None:
         """Forecast condition extraction should prefer native_condition when present."""

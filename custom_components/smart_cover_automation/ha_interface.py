@@ -7,7 +7,7 @@ encapsulating all direct interactions with the HA core system.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
 from astral.sun import azimuth as astral_azimuth  # type: ignore[import-untyped]
@@ -742,7 +742,7 @@ class HomeAssistantInterface:
         return None
 
     def _extract_forecast_date(self, forecast: dict[str, Any]) -> date | None:
-        """Extract the forecast date from a forecast entry."""
+        """Extract the local calendar date from a forecast entry."""
 
         datetime_field = forecast.get("datetime") or forecast.get("date")
         if not datetime_field:
@@ -750,15 +750,27 @@ class HomeAssistantInterface:
 
         try:
             if isinstance(datetime_field, str):
-                return datetime.fromisoformat(datetime_field.replace("Z", "+00:00")).date()
+                datetime_field = datetime.fromisoformat(datetime_field.replace("Z", "+00:00"))
             if isinstance(datetime_field, datetime):
-                return datetime_field.date()
+                return self._get_local_forecast_date(datetime_field)
             if isinstance(datetime_field, date):
                 return datetime_field
         except (ValueError, TypeError, AttributeError) as err:
             self._logger.debug(f"Could not parse forecast datetime '{datetime_field}': {err}")
 
         return None
+
+    @staticmethod
+    def _get_local_forecast_date(forecast_datetime: datetime) -> date:
+        """Return the local calendar date that a daily forecast's timestamp stands for."""
+
+        # Midnight UTC denotes a calendar date, not a point in time (e.g., Open-Meteo). Converting it
+        # would yield the previous day west of UTC.
+        is_utc_midnight = forecast_datetime.utcoffset() == timedelta(0) and forecast_datetime.time() == time.min
+        if forecast_datetime.tzinfo is None or is_utc_midnight:
+            return forecast_datetime.date()
+
+        return dt_util.as_local(forecast_datetime).date()
 
     #
     # _get_applicable_forecast_day
