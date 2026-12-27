@@ -177,17 +177,14 @@ async def test_sensor_availability(mock_coordinator_basic: DataUpdateCoordinator
 #
 # test_data_based_sensor_with_valid_data
 #
-def _data_value_id(val):
-    """Generate test ID for data-based sensor value tests."""
-    if isinstance(val, tuple) and len(val) == 2:
-        return f"{val[0]['key']}_{val[1]}"
-    return str(val)
-
-
 @pytest.mark.parametrize(
     "config,test_value",
-    [(config, value) for config in SENSOR_CONFIGS if config["type"] == "data_based" for value in config["test_values"]],
-    ids=_data_value_id,
+    [
+        pytest.param(config, value, id=f"{config['key']}_{value}")
+        for config in SENSOR_CONFIGS
+        if config["type"] == "data_based"
+        for value in config["test_values"]
+    ],
 )
 async def test_data_based_sensor_with_valid_data(
     mock_coordinator_basic: DataUpdateCoordinator,
@@ -217,29 +214,17 @@ async def test_data_based_sensor_with_valid_data(
 #
 # test_data_based_sensor_with_missing_data
 #
-def _missing_data_id(val):
-    """Generate test ID for missing data tests."""
-    if isinstance(val, tuple) and len(val) == 2:
-        config, data = val
-        if data is None:
-            return f"{config['key']}_None"
-        if isinstance(data, CoordinatorData):
-            return f"{config['key']}_missing"
-    return str(val)
-
-
 @pytest.mark.parametrize(
     "config,coordinator_data",
     [
-        (config, data)
+        pytest.param(config, data, id=f"{config['key']}_{data_id}")
         for config in SENSOR_CONFIGS
         if config["type"] == "data_based"
-        for data in [
-            None,  # No data at all
-            CoordinatorData(covers={}),  # Empty data (missing attribute)
+        for data, data_id in [
+            (None, "None"),  # No data at all
+            (CoordinatorData(covers={}), "missing"),  # Empty data (missing attribute)
         ]
     ],
-    ids=_missing_data_id,
 )
 async def test_data_based_sensor_with_missing_data(
     mock_coordinator_basic: DataUpdateCoordinator,
@@ -267,19 +252,14 @@ async def test_data_based_sensor_with_missing_data(
 #
 # test_config_based_sensor_values
 #
-def _config_value_id(val):
-    """Generate test ID for config-based sensor value tests."""
-    if isinstance(val, tuple) and len(val) == 2:
-        config, value_pair = val
-        if isinstance(value_pair, tuple) and len(value_pair) == 2:
-            return f"{config['key']}_{value_pair[0]}_{value_pair[1]}"
-    return str(val)
-
-
 @pytest.mark.parametrize(
     "config,test_value_pair",
-    [(config, value_pair) for config in SENSOR_CONFIGS if config["type"] == "config_based" for value_pair in config["test_values"]],
-    ids=_config_value_id,
+    [
+        pytest.param(config, value_pair, id=f"{config['key']}_{value_pair[0]}_{value_pair[1]}")
+        for config in SENSOR_CONFIGS
+        if config["type"] == "config_based"
+        for value_pair in config["test_values"]
+    ],
 )
 async def test_config_based_sensor_values(
     mock_coordinator_basic: DataUpdateCoordinator,
