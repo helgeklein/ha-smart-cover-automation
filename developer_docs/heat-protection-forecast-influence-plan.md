@@ -36,6 +36,7 @@ All parameters are centrally defined (no magic numbers):
 | `DEFAULT_HEAT_PROTECTION_FORECAST_INFLUENCE` | `0` | Default slider value (`%`, preserves existing behavior) |
 | `HEAT_PROTECTION_FORECAST_DAY_WEIGHTS` | `(3.0, 2.0, 1.0)` | Relative recency weights for Day `+1`, Day `+2`, Day `+3` (`50%`, `33.3%`, `16.7%` of forecast share) |
 | `HEAT_PROTECTION_FORECAST_MAX_SHARE` | `2.0 / 3.0` | Maximum total forecast share at `100%` slider (`66.7%`), yielding `3 : 3 : 2 : 1` across Days `0..+3` |
+| `HEAT_PROTECTION_TEMPERATURE_TOLERANCE` | `1e-9` | Absolute `°C` tolerance for inclusive `>=` threshold comparisons to absorb IEEE-754 rounding noise |
 
 ### 3.2 Day Weights & Effective Temperatures
 
@@ -46,9 +47,11 @@ Base (unnormalized) weights for offsets $d \in \{0, 1, 2, 3\}$:
 $$w_0(p) = 1 - F_{\max} \cdot p = 1 - \frac{2}{3} p$$
 $$w_d(p) = F_{\max} \cdot p \cdot \frac{r_d}{R} \quad \text{for } d \in \{1, 2, 3\} \quad \left(\frac{3}{9} p,\ \frac{2}{9} p,\ \frac{1}{9} p\right)$$
 
-For any subset of available days $D_{\text{avail}} \subseteq \{0, 1, 2, 3\}$ with $0 \in D_{\text{avail}}$, normalize over available days:
+For any subset of available days $D_{\text{avail}} \subseteq \{0, 1, 2, 3\}$ with $0 \in D_{\text{avail}}$ and $D_F = D_{\text{avail}} \setminus \{0\}$, normalize weights over available days and compute $T_{\text{eff}}$ in the mathematically equivalent **anchored form**:
 
-$$\tilde{w}_d = \frac{w_d(p)}{\sum_{k \in D_{\text{avail}}} w_k(p)}, \qquad T_{\text{eff}} = \sum_{d \in D_{\text{avail}}} \tilde{w}_d \cdot T_d$$
+$$\tilde{w}_d = \frac{w_d(p)}{\sum_{k \in D_{\text{avail}}} w_k(p)}, \qquad T_{\text{eff}} = T_0 + \frac{\sum_{d \in D_F} w_d(p) \cdot (T_d - T_0)}{\sum_{k \in D_{\text{avail}}} w_k(p)}$$
+
+Using the anchored form ensures $T_d - T_0 = 0$ whenever all available days share the same temperature, avoiding binary floating-point drift (e.g. `23.999999999999996 °C` for `[24.0, 24.0]` at `5%`).
 
 For diagnostics, define the standalone recency-weighted future forecast average over available future days $D_F = D_{\text{avail}} \setminus \{0\}$ (computed whenever $D_F \neq \emptyset$, even when $p = 0$):
 
@@ -72,12 +75,22 @@ When no future days are available ($D_F = \emptyset$), $T_{\text{forecast}}$ is 
 
 ### 3.4 Threshold Decision Rule
 
-Compute `effective_max` from Day `0..+3` highs and `effective_min` from Day `0..+3` lows (requiring Day `0` low to be non-`None`), tracking `applied_forecast_weight_max` and `applied_forecast_weight_min` independently since `templow` coverage can differ from `temperature` coverage. Then apply the existing dual-threshold check unchanged:
+Compute `effective_max` from Day `0..+3` highs and `effective_min` from Day `0..+3` lows (requiring Day `0` low to be non-`None`), tracking `applied_forecast_weight_max` and `applied_forecast_weight_min` independently since `templow` coverage can differ from `temperature` coverage. Compare each effective temperature against its configured threshold using an inclusive helper with `HEAT_PROTECTION_TEMPERATURE_TOLERANCE` (`1e-9 °C`) so 1-ULP IEEE-754 rounding noise on exact boundaries (e.g. non-constant exact rational blends or Fahrenheit conversions) cannot flip an inclusive `>=` decision:
 
 ```python
-meets_daily_max_threshold = effective_max >= daily_max_temperature_threshold
+def _meets_temperature_threshold(effective: float, threshold: float) -> bool:
+    return effective >= threshold or math.isclose(
+        effective,
+        threshold,
+        rel_tol=0.0,
+        abs_tol=HEAT_PROTECTION_TEMPERATURE_TOLERANCE,
+    )
+
+meets_daily_max_threshold = _meets_temperature_threshold(effective_max, daily_max_temperature_threshold)
 meets_daily_min_threshold = (
-    effective_min >= daily_min_temperature_threshold if effective_min is not None else None
+    _meets_temperature_threshold(effective_min, daily_min_temperature_threshold)
+    if effective_min is not None
+    else None
 )
 temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False)
 ```
@@ -85,6 +98,7 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
 ### 3.5 Guaranteed Properties
 
 - **Exact compatibility at `0%`:** At $p = 0$, $(w_0, w_1, w_2, w_3) = (1, 0, 0, 0)$, $F_{\text{applied}} = 0$, and $T_{\text{eff}} = T_0$.
+- **Exact constant-temperature & boundary stability:** When all available days have temperature $T$, the anchored formula returns $T_{\text{eff}} = T$ bit-for-bit; non-constant exact boundaries (e.g. `[25.0, 22.0]` at `75%` or `[18.4, 40.8]` at `60%`) satisfy the inclusive `>=` threshold check reliably via `HEAT_PROTECTION_TEMPERATURE_TOLERANCE` without affecting genuinely below-threshold values (e.g. `23.99 °C`).
 - **Slider response:**
   - **Linear in $p$ when all 3 future days are available** ($\sum_{k=0}^{3} w_k(p) = 1$, so each `+5%` step produces an equal `°C` shift across `0%..100%`).
   - **Strictly monotonic (nonlinear under renormalization) when 1 or 2 future days are available** — for example, with only Day `+1` available, $F_{\text{applied}}(p) = \frac{p}{3 - p}$, yielding `20.0%` at a `50%` slider and `50.0%` at `100%`.
@@ -112,19 +126,21 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
 ## 5. Edge Cases & Robustness Rules
 
 1. **At most one `weather.get_forecasts` call per update cycle (including blocked-time pre-close):**
-   - `AutomationEngine.run()` fetches a single parsed `DailyForecastBundle` (retaining **all** dated entries returned by the provider, not truncated to `today + 3`) inside `_gather_sensor_data()` and passes `(forecast_bundle, forecast_fetch_attempted=True)` into `_run_blocked_time_range_pre_close()` → `_build_blocked_time_range_pre_close_sensor_data()`.
-   - On a blocked-time transition, both today's window (`current_day .. current_day + 3`) and pre-close's window (`target_date .. target_date + 3`) are extracted from that single response. If the initial fetch failed during the same `run()`, pre-close does not issue a second call.
-2. **Decoupled parsing vs. base-day validation (do not discard valid data on missing base-day high):**
-   - `get_daily_forecast_bundle()` only raises `WeatherEntityNotFoundError` (entity missing) or `InvalidSensorReadingError` (service call failed / response malformed / forecast list empty). Missing dates or missing `temp_max` on any specific day never cause parsing to raise.
-   - **Daytime (`_gather_sensor_data`):** Always extracts live future days (`current_day + 1 .. current_day + 3`) from `forecast_bundle` and refreshes `_weather_snapshot.future_forecasts`, even if `current_day` is missing or lacks `temp_max` in the payload. If `current_day` lacks a valid `temp_max`, today's latched `CurrentDayTemperatureExtrema` (or cached snapshot) is still blended with the freshly parsed future days, while logging the existing unavailable warning. Cached `_weather_snapshot.future_forecasts` are only reused when the service call itself fails (`forecast_bundle is None`).
-   - **Pre-close (`_build_blocked_time_range_pre_close_sensor_data`):** Reads `temp_max`, `temp_min`, and `condition` independently from `target_date`'s record. When `target_date` exists with a valid `condition` (e.g. `"sunny"`) and `temp_max is None`, `weather_sunny` is preserved and only the temperature-unavailable message is emitted (preserving existing behavior).
-3. **Day-0 monotonic latching vs. live future forecasts:**
+   - `AutomationEngine.run()` fetches a single parsed `DailyForecastBundle` (retaining **all** dated entries returned by the provider, not truncated to `today + 3`) inside `_gather_sensor_data()` and passes `forecast_bundle: DailyForecastBundle | None` explicitly into `_run_blocked_time_range_pre_close(cover_states, result, forecast_bundle)` → `_build_blocked_time_range_pre_close_sensor_data(forecast_bundle)`.
+   - On a blocked-time transition, both today's window (`current_day .. current_day + 3`) and pre-close's window (`target_date .. target_date + 3`) are extracted from that single response. Pre-close never issues a `weather.get_forecasts` call of its own; if `forecast_bundle is None`, it treats the forecast as unavailable without retrying (while still computing `sun_samples` so `FORCED_*` modes keep working).
+2. **Decoupled, quiet parsing vs. consumer validation (do not discard valid data or spam warnings):**
+   - `get_daily_forecast_bundle()` only raises `WeatherEntityNotFoundError` (entity missing) or `InvalidSensorReadingError` (service call failed / response malformed / forecast list empty). Missing dates or missing `temp_max`/`temp_min`/`condition` on any specific day never cause parsing to raise and are parsed quietly (`warn_if_missing=False`, `DEBUG` at most) so optional omissions on future/unused days do not flood logs.
+   - **Daytime (`_gather_sensor_data`):** Always extracts live future days (`current_day + 1 .. current_day + 3`) from `forecast_bundle` and refreshes `_weather_snapshot.future_forecasts` (with `future_forecasts_date = current_day`), even if `current_day` is missing or lacks `temp_max` in the payload. If `current_day` lacks a valid `temp_max`, today's latched `CurrentDayTemperatureExtrema` (or cached snapshot) is still blended with the freshly parsed future days, while emitting the existing unavailable warning. Warn once when `current_day` has `temp_max` but lacks `temp_min` (`"Continuing with daily max only."`). Cached `_weather_snapshot.future_forecasts` are only reused when the service call itself fails (`forecast_bundle is None`).
+   - **Pre-close (`_build_blocked_time_range_pre_close_sensor_data`):** When `forecast_bundle is None`, emits both temperature- and sunshine-unavailable messages without retrying. When `forecast_bundle` is present, reads `temp_max`, `temp_min`, and `condition` independently from `target_date`'s record and emits warnings only for missing fields on `target_date`. When `target_date` exists with a valid `condition` (e.g. `"sunny"`) and `temp_max is None`, `weather_sunny` is preserved and only the temperature-unavailable message is emitted (preserving existing behavior).
+3. **Day-0 monotonic latching, restore validation, and live future forecasts:**
    - Day `0` continues to pass through `_set_current_day_temperature_extrema()` (`max` of highs, `min` of lows) and persists in `AutomationStateStore`.
+   - **Validate restored extrema before latching:** Both `AutomationStateStore.async_load_current_day_temperature_extrema()` and `AutomationEngine.restore_current_day_temperature_extrema()` must reject non-finite (`NaN`, `±inf`) and `bool` values — discarding the restored record when `temp_max` is invalid and treating an invalid `temp_min` as `None` (preserving a valid `temp_max`). `_set_current_day_temperature_extrema()` also defensively ignores any non-finite previously stored `temp_max`/`temp_min` so corrupted state can never survive a valid same-day forecast.
    - Days `+1..+3` are **never** monotonically latched; they always reflect the latest forecast so an approaching cold front or warming trend takes effect immediately.
-4. **Temporary offline resilience & midnight rollover:**
-   - Store `future_forecasts: tuple[DailyTemperatureForecast, ...]` in `WeatherSnapshot`.
-   - When `weather.get_forecasts` temporarily fails on the same local day (`forecast_bundle is None`), reuse cached `future_forecasts` filtered strictly to dates in `{current_day + 1, current_day + 2, current_day + 3}`.
-   - On local date rollover (`_clear_expired_current_day_temperature_extrema`), clear `future_forecasts = ()` alongside `temp_max` / `temp_min`.
+4. **Independently date-stamped future cache & midnight rollover:**
+   - Store both `future_forecasts: tuple[DailyTemperatureForecast, ...] = ()` and `future_forecasts_date: date | None = None` in `WeatherSnapshot`.
+   - Update `future_forecasts_date = current_day` whenever live future forecasts are written from a `DailyForecastBundle`.
+   - On rollover, clear `future_forecasts` and `future_forecasts_date` whenever `future_forecasts_date is not None and future_forecasts_date != current_day` — **independently of** `self._current_day_temperature_extrema` (never behind an early `if self._current_day_temperature_extrema is None: return` guard).
+   - When `weather.get_forecasts` temporarily fails (`forecast_bundle is None`), only reuse cached `future_forecasts` when `self._weather_snapshot.future_forecasts_date == current_day` (in addition to filtering dates strictly to `{current_day + 1, current_day + 2, current_day + 3}`).
 5. **Duplicate dates, partial horizons, and non-finite/`bool` temperature safety:**
    - `DailyForecastBundle` stores all parsed entries per date in response order (`entries_by_date: dict[date, tuple[DailyForecastRecord, ...]]`):
      - **Base day (`get_base_day(base_date)`):** Returns the **first** entry matching `base_date` (even if its `temp_max` is `None`/malformed), preserving exact compatibility with `_find_day_forecast_for_date` and `0%` mode.
@@ -167,6 +183,7 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
      - `DEFAULT_HEAT_PROTECTION_FORECAST_INFLUENCE: Final[int] = 0`
      - `HEAT_PROTECTION_FORECAST_DAY_WEIGHTS: Final[tuple[float, float, float]] = (3.0, 2.0, 1.0)`
      - `HEAT_PROTECTION_FORECAST_MAX_SHARE: Final[float] = 2.0 / 3.0`
+     - `HEAT_PROTECTION_TEMPERATURE_TOLERANCE: Final[float] = 1e-9`
    - Add entity keys:
      - `NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE: Final[str] = "heat_protection_forecast_influence"`
      - `SENSOR_KEY_TEMP_EFFECTIVE_MAX: Final[str] = "temp_effective_max"`
@@ -177,6 +194,7 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
      - `SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MIN: Final[str] = "heat_protection_forecast_weight_min"`
 
 2. **New module `custom_components/smart_cover_automation/heat_protection_forecast.py`**
+   - Shared helper `is_finite_number(value: Any) -> bool` returning `isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)` (reused by `ha_interface.py`, `automation_state_store.py`, `automation_engine.py`, and `config.py`).
    - `@dataclass(frozen=True, slots=True) class DailyTemperatureForecast`:
      - `forecast_date: date`
      - `temp_max: float`
@@ -189,7 +207,7 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
    - `@dataclass(frozen=True, slots=True) class DailyForecastBundle`:
      - `entries_by_date: Mapping[date, tuple[DailyForecastRecord, ...]]`
      - `get_base_day(base_date: date) -> DailyForecastRecord | None`: returns the **first** record for `base_date` (preserving `_find_day_forecast_for_date` precedence).
-     - `get_future_temperatures(base_date: date, horizon_days: int = HEAT_PROTECTION_FORECAST_HORIZON_DAYS) -> tuple[DailyTemperatureForecast, ...]`: for each `offset` in `1..horizon_days`, returns the **first** record for `base_date + timedelta(days=offset)` whose `temp_max` is a valid finite non-`bool` float (with its finite non-`bool` `temp_min` or `None`).
+     - `get_future_temperatures(base_date: date, horizon_days: int = HEAT_PROTECTION_FORECAST_HORIZON_DAYS) -> tuple[DailyTemperatureForecast, ...]`: for each `offset` in `1..horizon_days`, returns the **first** record for `base_date + timedelta(days=offset)` whose `temp_max` passes `is_finite_number()` (with its `temp_min` if finite, else `None`).
    - `@dataclass(frozen=True, slots=True) class HeatProtectionTemperatureAssessment`:
      - `today_max: float`
      - `today_min: float | None`
@@ -209,8 +227,9 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
      - `evaluate_heat_protection_temperature(base_date, today_max, today_min, future_forecasts, forecast_influence, daily_max_threshold, daily_min_threshold) -> HeatProtectionTemperatureAssessment`
    - Validation & numerical safety inside `evaluate_heat_protection_temperature(...)`:
      - Match future entries strictly by `offset = (entry.forecast_date - base_date).days` in `1..HEAT_PROTECTION_FORECAST_HORIZON_DAYS`, ignoring past, Day-0, out-of-horizon, or duplicate offsets (taking the first valid finite entry per offset).
-     - Validate `today_max` is a finite non-`bool` number (raise `ValueError` otherwise); normalize non-finite or `bool` `today_min` / future `temp_min` to `None`; skip future entries with non-finite or `bool` `temp_max`.
+     - Validate `today_max` via `is_finite_number()` (raise `ValueError` otherwise); normalize non-finite or `bool` `today_min` / future `temp_min` to `None`; skip future entries whose `temp_max` fails `is_finite_number()`.
      - Skip zero-weight terms (`w_d == 0.0` / `forecast_influence <= 0`) when accumulating `effective_max` / `effective_min` so `0.0 * NaN` can never occur.
+     - Compute `effective_max` and `effective_min` in anchored form $T_0 + \frac{\sum w_d (T_d - T_0)}{\sum w_k}$ and evaluate `meets_daily_max_threshold` / `meets_daily_min_threshold` with `HEAT_PROTECTION_TEMPERATURE_TOLERANCE`.
 
 ### Phase 2: Configuration Registry (`config.py`)
 
@@ -231,21 +250,23 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
 ### Phase 3: Weather Forecast Retrieval (`ha_interface.py`)
 
 - **`custom_components/smart_cover_automation/ha_interface.py`**
-  - Tighten `_extract_temperature()` to reject booleans and non-finite numbers:
-    ```python
-    if isinstance(temp_value, (int, float)) and not isinstance(temp_value, bool) and math.isfinite(temp_value):
-        return float(temp_value)
-    ```
+  - Tighten `_extract_temperature()` to reject booleans and non-finite numbers via `is_finite_number(temp_value)`.
+  - Add `warn_if_missing: bool = True` to `_extract_temperature()`, `_extract_max_temperature()`, `_extract_min_temperature()`, and `_extract_forecast_condition()` (default `True` preserves existing warning behavior for legacy callers; `False` logs missing fields at `DEBUG` only).
   - Add `async def get_daily_forecast_bundle(self, entity_id: str, *, log_context: str | None = None) -> DailyForecastBundle`:
     - Looks up `state = self.hass.states.get(entity_id)`; raises `WeatherEntityNotFoundError` if `None`.
     - Calls `forecast_list = await self._get_forecast_list(entity_id, log_context=log_context)` **once**; raises `InvalidSensorReadingError` if `None`.
-    - Iterates over **all** dict entries in `forecast_list` (no truncation to `today + 3`), parsing `forecast_date`, `temp_max`, `temp_min`, and `condition` (converting finite temperatures to Celsius via `_convert_forecast_temperature_to_celsius(state, ...)`), and groups them in response order into `entries_by_date: dict[date, tuple[DailyForecastRecord, ...]]`.
-    - Never raises due to a missing date or missing `temp_max` on any specific day; base-day validation belongs to each consumer.
+    - Iterates over **all** dict entries in `forecast_list` (no truncation to `today + 3`), parsing `forecast_date`, `temp_max`, `temp_min`, and `condition` with `warn_if_missing=False` (converting finite temperatures to Celsius via `_convert_forecast_temperature_to_celsius(state, ...)`), and groups them in response order into `entries_by_date: dict[date, tuple[DailyForecastRecord, ...]]`.
+    - Never raises due to a missing date or missing `temp_max` on any specific day; base-day validation and warnings belong to each consumer.
   - Keep existing `get_daily_temperature_extrema()` and `get_forecast_snapshot_for_date()` intact for backward compatibility with direct callers and existing unit tests.
 
-### Phase 4: Engine, State Flow, & Logging (`data.py`, `cover_automation.py`, `automation_engine.py`)
+### Phase 4: Persistence, Engine, State Flow, & Logging (`automation_state_store.py`, `data.py`, `cover_automation.py`, `automation_engine.py`)
 
-1. **`custom_components/smart_cover_automation/data.py`**
+1. **`custom_components/smart_cover_automation/automation_state_store.py`**
+   - In `async_load_current_day_temperature_extrema()`: validate `raw_temp_max` and `raw_temp_min` via `is_finite_number()`:
+     - If `raw_temp_max` is not a finite non-`bool` number, discard the corrupted payload (`return None`).
+     - If `raw_temp_min` is not `None` and not a finite non-`bool` number, normalize `temp_min` to `None` while preserving the valid `temp_max`.
+
+2. **`custom_components/smart_cover_automation/data.py`**
    - Add optional diagnostic fields to `CoordinatorData`:
      - `temp_effective_max: float | None = None`
      - `temp_effective_min: float | None = None`
@@ -254,7 +275,7 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
      - `heat_protection_forecast_weight_max: float | None = None` (percentage `0.0..100.0`, formatted via `suggested_display_precision=1`)
      - `heat_protection_forecast_weight_min: float | None = None` (percentage `0.0..100.0`, or `None` when `temp_effective_min is None`)
 
-2. **`custom_components/smart_cover_automation/cover_automation.py`**
+3. **`custom_components/smart_cover_automation/cover_automation.py`**
    - Add matching optional fields (defaulting to `None`) to `SensorData`:
      - `temp_effective_max: float | None = None`
      - `temp_effective_min: float | None = None`
@@ -263,26 +284,36 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
      - `heat_protection_forecast_weight_max: float | None = None`
      - `heat_protection_forecast_weight_min: float | None = None`
 
-3. **`custom_components/smart_cover_automation/automation_engine.py`**
-   - Extend `WeatherSnapshot` with `future_forecasts: tuple[DailyTemperatureForecast, ...] = ()`.
-   - In `_clear_expired_current_day_temperature_extrema(current_day)`: clear `self._weather_snapshot.future_forecasts = ()` when the local date rolls over.
+4. **`custom_components/smart_cover_automation/automation_engine.py`**
+   - Extend `WeatherSnapshot` with:
+     - `future_forecasts: tuple[DailyTemperatureForecast, ...] = ()`
+     - `future_forecasts_date: date | None = None`
+   - In `restore_current_day_temperature_extrema(payload)`: validate `raw_temp_max` and `raw_temp_min` via `is_finite_number()` (discard record if `temp_max` is invalid; normalize invalid `temp_min` to `None` while preserving a valid `temp_max`).
+   - In `_set_current_day_temperature_extrema(current_day, temp_max, temp_min)`: defensively ignore any non-finite previously stored `temp_max`/`temp_min` when latching.
+   - In `_clear_expired_current_day_temperature_extrema(current_day)` (or a companion rollover check called alongside it):
+     - Clear `self._weather_snapshot.future_forecasts = ()` and `self._weather_snapshot.future_forecasts_date = None` whenever `self._weather_snapshot.future_forecasts_date is not None and self._weather_snapshot.future_forecasts_date != current_day` — **before/independently of** any `if self._current_day_temperature_extrema is None: return` early exit.
    - In `_gather_sensor_data()`:
      - Call `forecast_bundle = await self._ha_interface.get_daily_forecast_bundle(self.resolved.weather_entity_id)` **once** (catching `InvalidSensorReadingError`, `WeatherEntityNotFoundError`, and unexpected exceptions, setting `forecast_bundle = None` on failure).
      - When `forecast_bundle is not None`:
-       - Extract live future days via `future_forecasts = forecast_bundle.get_future_temperatures(current_day)` and store them in `self._weather_snapshot.future_forecasts`.
-       - Look up `today_record = forecast_bundle.get_base_day(current_day)`. If `today_record is not None and today_record.temp_max is not None`, update `_set_current_day_temperature_extrema(current_day, today_record.temp_max, today_record.temp_min)` and `_weather_snapshot.temp_max/min`. Otherwise, log/append the existing forecast-unavailable warning while continuing with any latched/cached Day-0 extrema **plus** the freshly extracted `future_forecasts`.
+       - Extract live future days via `future_forecasts = forecast_bundle.get_future_temperatures(current_day)` and store both `self._weather_snapshot.future_forecasts = future_forecasts` and `self._weather_snapshot.future_forecasts_date = current_day`.
+       - Look up `today_record = forecast_bundle.get_base_day(current_day)`.
+         - If `today_record is not None and today_record.temp_max is not None`:
+           - If `today_record.temp_min is None`: log one `WARNING` (`"Could not extract forecast minimum temperature ... Continuing with daily max only."`).
+           - Update `_set_current_day_temperature_extrema(current_day, today_record.temp_max, today_record.temp_min)` and `_weather_snapshot.temp_max/min`.
+         - Otherwise: log `WARNING` for missing today's high, append the existing forecast-unavailable message, and continue with any latched/cached Day-0 extrema **plus** the freshly extracted `future_forecasts`.
      - When `forecast_bundle is None`:
-       - Reuse cached Day-0 extrema (if any) and cached `self._weather_snapshot.future_forecasts` filtered strictly to `current_day + 1 .. current_day + 3`, appending the existing forecast-unavailable warning.
+       - Reuse cached Day-0 extrema (if any), reuse cached `self._weather_snapshot.future_forecasts` **only if** `self._weather_snapshot.future_forecasts_date == current_day` (filtered strictly to `current_day + 1 .. current_day + 3`), and append the existing forecast-unavailable warning.
      - When Day-0 `temp_max` is available, call `evaluate_heat_protection_temperature(...)` using Day-0 latched extrema, active `future_forecasts`, `self.resolved.heat_protection_forecast_influence`, and configured thresholds.
      - Apply `weather_hot_external_control` override after computing the assessment so diagnostic temperature and weight fields remain populated.
      - Populate `SensorData` and `CoordinatorData` fields, and include them (including both `heat_protection_forecast_weight_max` and `heat_protection_forecast_weight_min`) in `sensor_states` (`INFO`), `global_settings` (`INFO`), and `DEBUG` temperature logs.
-     - Return `(sensor_data, message, forecast_bundle)` (or pass `forecast_bundle` via a cycle-scoped variable in `run()`).
-   - In `run()` → `_run_blocked_time_range_pre_close()` → `_build_blocked_time_range_pre_close_sensor_data(forecast_bundle=..., *, forecast_fetch_attempted=False)`:
-     - Thread `(forecast_bundle, forecast_fetch_attempted=True)` from `run()` into pre-close so blocked-time entry makes **zero** additional `weather.get_forecasts` calls.
-     - If `forecast_bundle is None and not forecast_fetch_attempted` (e.g. direct unit-test call), call `get_daily_forecast_bundle(...)` once.
-     - Look up `target_record = forecast_bundle.get_base_day(target_date)`:
+     - Return `(sensor_data, message, forecast_bundle)`.
+   - In `run()` → `_run_blocked_time_range_pre_close(cover_states, result, forecast_bundle)` → `_build_blocked_time_range_pre_close_sensor_data(forecast_bundle)`:
+     - Require callers to pass `forecast_bundle: DailyForecastBundle | None` explicitly; pre-close **never** calls `weather.get_forecasts` / `get_daily_forecast_bundle()`.
+     - Still compute `sun_samples = self._ha_interface.get_sun_samples_from_sunrise_until(target_datetime)` first (so `FORCED_SUNNY_WINDOWS` / `FORCED_ALL_WINDOWS` continue to operate even when the forecast is unavailable).
+     - Explicit `None` branch (`if forecast_bundle is None:`): append both `"Forecast temperature unavailable for the next blocked-time exit"` and `"Forecast sunshine state unavailable for the next blocked-time exit"`, leave `temp_max = temp_min = temp_hot = weather_condition = weather_sunny = None`, log `DEBUG` state, and return `(SensorData(..., pre_closing=True), message)` without retrying.
+     - Present-bundle branch (`if forecast_bundle is not None:`): look up `target_record = forecast_bundle.get_base_day(target_date)`:
        - If `target_record is None`: emit both temperature- and sunshine-unavailable messages.
-       - If `target_record` exists: read `temp_max`, `temp_min`, and `weather_condition` independently (preserving `weather_sunny` when `temp_max is None` and emitting only the missing field's message).
+       - If `target_record` exists: read `temp_max`, `temp_min`, and `weather_condition` independently, emit consumer-level `WARNING` logs for any missing `target_date` field, preserve `weather_sunny` when `temp_max is None`, and append only the missing field's unavailable message.
        - When `temp_max is not None`: call `evaluate_heat_protection_temperature(...)` anchored at `target_date` with `forecast_bundle.get_future_temperatures(target_date)` and log effective/forecast temperatures and both applied weights at `DEBUG`.
 
 ### Phase 5: Entities & Translations (`number.py`, `sensor.py`, `translations/`)
@@ -329,27 +360,35 @@ temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False
      - At `p == 0`: exact weights `(1.0, 0.0, 0.0, 0.0)`.
      - For `p in (25, 50, 75, 100)`: `w_0 >= w_1 > w_2 > w_3 > 0`, sum `== pytest.approx(1.0)`, and linear response when all 3 future days are present.
      - Partial-horizon renormalization: with only Day `+1` available, assert `F_applied == pytest.approx(0.20)` at `50%` and `pytest.approx(0.50)` at `100%` (verifying monotonic nonlinear behavior).
+   - Threshold boundary & rounding stability (asserting `temp_hot` and `meets_daily_*_threshold` directly, not just `pytest.approx` on temperatures):
+     - `[24.0, 24.0]` at `5%` with only tomorrow available → `effective_max == 24.0`, `meets_daily_max_threshold is True`, `temp_hot is True`.
+     - Constant-temperature sweep at threshold across `0..100%` and all future-day subsets → exact `effective == threshold` and `temp_hot is True`.
+     - Non-constant exact boundaries (`[25.0, 22.0]` at `75%`, `[26.0, 26.0, 18.0]` at `100%`, `[18.4, 40.8]` at `60%`) → `meets_daily_max_threshold is True`, `temp_hot is True`.
+     - Just-below-threshold negative control (`23.99 °C` vs. `24.0 °C`) → `meets_daily_max_threshold is False`, `temp_hot is False`.
    - Algebraic identity:
-     - Whenever `forecast_max is not None` (and likewise for `min`), assert `effective == pytest.approx((1 - F_applied) * today + F_applied * forecast)`.
-     - When `0` future days are available, assert `forecast_max is None`, `applied_forecast_weight_max == 0.0`, and `effective_max == today_max`.
+     - Highs: whenever `forecast_max is not None`, assert `effective_max == pytest.approx((1 - applied_forecast_weight_max) * today_max + applied_forecast_weight_max * forecast_max)`. When `0` future highs exist, assert `forecast_max is None`, `applied_forecast_weight_max == 0.0`, and `effective_max == today_max`.
+     - Lows: guard the identity on **`today_min is not None and forecast_min is not None`** (asserting `effective_min == pytest.approx((1 - applied_forecast_weight_min) * today_min + applied_forecast_weight_min * forecast_min)`). When `today_min is None` and future lows exist, assert `forecast_min is not None`, `effective_min is None`, `applied_forecast_weight_min is None`, `meets_daily_min_threshold is None`, and `temp_hot == meets_daily_max_threshold`.
    - Weather scenarios: isolated hot day suppressed, extreme spike, strong 2-day hot spell (`28, 28, 19, 18 °C` stays hot), narrow 2-day hot spell followed by cold days (`26, 26, 18, 18 °C` → `23.33 °C`, `temp_hot is False` at `100%`), sustained warm spell, hot days + cold nights, mild pre-heatwave day, cold pre-heatwave day.
-   - Asymmetric `max`/`min` coverage: all 3 future highs (`66.7%`) with only Day `+1` low (`50.0%`), and Day-0 `temp_min is None` yielding `effective_min is None` and `applied_forecast_weight_min is None`.
+   - Asymmetric `max`/`min` coverage: all 3 future highs (`66.7%`) with only Day `+1` low (`50.0%`).
    - Numerical & parsing edge cases: `NaN`, `+inf`, `-inf`, and `bool` values in base-day and future-day temperatures (at both `0%` and `> 0%`), plus `DailyForecastBundle` duplicate-date precedence (base day uses first entry; future days use first entry with valid finite `temp_max`), out-of-order, and out-of-horizon dates.
 
-2. **Config unit tests: `tests/unit/test_config.py`**
-   - Default `0`, valid range `0..100`, float coercion, rejection/fallback to `0` for out-of-range (`-5`, `105`), `bool`, `NaN`/`inf`, and invalid strings, `runtime_configurable` membership, and `ResolvedConfig` mirror contract passing.
+2. **Config & state-store unit tests: `tests/unit/test_config.py`, `tests/unit/test_automation_state_store.py`**
+   - `test_config.py`: default `0`, valid range `0..100`, float coercion, rejection/fallback to `0` for out-of-range (`-5`, `105`), `bool`, `NaN`/`inf`, and invalid strings, `runtime_configurable` membership, and `ResolvedConfig` mirror contract passing.
+   - `test_automation_state_store.py`: `async_load_current_day_temperature_extrema()` discards `NaN`/`+inf`/`-inf`/`bool` `temp_max` (returns `None`) and normalizes invalid `temp_min` to `None` while preserving a valid `temp_max`.
 
 3. **HA interface tests: `tests/ha_interface/test_ha_interface.py`**
-   - `get_daily_forecast_bundle`: single service call, full-list parsing (retaining dates beyond `today + 3` for pre-close), Fahrenheit→Celsius conversion across all days, no exception when base date is missing or lacks `temp_max`, duplicate-date preservation for `get_base_day` vs. `get_future_temperatures`, rejection of `NaN`/`±inf`/`bool` temperatures in `_extract_temperature`.
+   - `get_daily_forecast_bundle`: single service call, full-list parsing (retaining dates beyond `today + 3` for pre-close), Fahrenheit→Celsius conversion across all days, no exception when base date is missing or lacks `temp_max`, **no warnings logged** when future/extra days omit optional `templow` or `condition`, duplicate-date preservation for `get_base_day` vs. `get_future_temperatures`, rejection of `NaN`/`±inf`/`bool` temperatures in `_extract_temperature`.
    - Existing `get_daily_temperature_extrema` and `get_forecast_snapshot_for_date` tests continue passing unchanged.
 
 4. **Engine & pre-close tests: `tests/automation_engine/test_automation_engine.py`**
-   - Update shared mock fixture for `get_daily_forecast_bundle`.
-   - **Single-call verification on blocked-time transition:** Full `AutomationEngine.run()` crossing into a blocked time range with pre-close enabled asserts `weather.get_forecasts` / `get_daily_forecast_bundle` is awaited **exactly once** across the entire update cycle (both when the fetch succeeds and when it fails).
+   - Update shared mock fixture for `get_daily_forecast_bundle`, and update the 6 direct `_build_blocked_time_range_pre_close_sensor_data` tests to pass a `DailyForecastBundle` or `None` explicitly.
+   - **Single-call & failed-fetch pre-close verification on blocked-time transition:** Full `AutomationEngine.run()` crossing into a blocked time range with pre-close enabled asserts `weather.get_forecasts` / `get_daily_forecast_bundle` is awaited **exactly once** across the entire update cycle — both on success and on failure — and on failure also asserts the resulting pre-close behavior (`AUTO` mode skips moving covers with unavailable messages; `FORCED_*` modes still pre-close using `sun_samples`).
+   - **Corrupted restored extrema recovery:** Restore `NaN`/`+inf`/`bool` `temp_max` (discarded) and `NaN`/`-inf`/`bool` `temp_min` (treated as `None`), then run a valid same-day forecast and verify clean recovery and `temp_hot` evaluation without raising.
    - **Missing base-day high preserves other valid data:**
-     - Daytime: live bundle omitting `today` while providing updated future days refreshes `_weather_snapshot.future_forecasts` and blends them with latched `CurrentDayTemperatureExtrema`.
+     - Daytime: live bundle omitting `today` while providing updated future days refreshes `_weather_snapshot.future_forecasts` (stamped with `current_day`) and blends them with latched `CurrentDayTemperatureExtrema`.
      - Pre-close: `target_date` record with `condition="sunny"` and `temp_max=None` preserves `weather_sunny is True` and emits only the temperature-unavailable message.
-   - Day-0 monotonic latching combined with live future forecast updates, temporary offline reuse of cached future forecasts, and clearing on midnight rollover.
+   - **Date-stamped future cache rollover without Day-0 latch:** Day `1` live response omits Day-0 high (`_current_day_temperature_extrema` stays `None`) while populating `{Day 2, Day 3, Day 4}` → advance date to Day `2` → Day `2` fetch fails → assert yesterday's cached `{Day 3, Day 4}` are cleared and NOT reused.
+   - Day-0 monotonic latching combined with live future forecast updates, same-day offline reuse of cached future forecasts, and clearing on midnight rollover.
    - External `weather_hot_external_control` precedence while diagnostic temperature and weight sensors remain populated.
    - Pre-close formula parity with daytime evaluation under identical temperature inputs, plus partial-horizon pre-close divergence test (`[26, 26, 18]` → `24.0 °C` hot when `target_date + 3` is unavailable vs. `[26, 26, 18, 18]` → `23.33 °C` not hot when available).
 
