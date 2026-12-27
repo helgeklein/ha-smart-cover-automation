@@ -10,7 +10,7 @@ See developer_docs/test-relevance-improvement-plan.md, Phase 4.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.cover import CoverEntityFeature
@@ -31,6 +31,7 @@ from custom_components.smart_cover_automation.const import (
     LockMode,
 )
 from custom_components.smart_cover_automation.number import GlobalExternalDaytimePositionNumber
+from tests.conftest import create_forecast_mock
 
 # ============================================================================
 # Constants
@@ -175,9 +176,8 @@ async def _create_and_load_entry(
 
     # Patch forecast and load
     with patch(
-        "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-        new_callable=AsyncMock,
-        return_value=(30.0, 18.0),
+        "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+        create_forecast_mock((30.0, 18.0)),
     ):
         assert await async_setup_component(hass, DOMAIN, {})
         await hass.async_block_till_done()
@@ -232,9 +232,8 @@ class TestSmartReload:
         new_options = {**entry.options, ConfKeys.DAILY_MAX_TEMPERATURE_THRESHOLD.value: 30.0}
 
         with patch(
-            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-            new_callable=AsyncMock,
-            return_value=(30.0, 18.0),
+            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+            create_forecast_mock((30.0, 18.0)),
         ):
             hass.config_entries.async_update_entry(entry, options=new_options)
             await hass.async_block_till_done()
@@ -277,9 +276,8 @@ class TestSmartReload:
         }
 
         with patch(
-            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-            new_callable=AsyncMock,
-            return_value=(30.0, 18.0),
+            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+            create_forecast_mock((30.0, 18.0)),
         ):
             hass.config_entries.async_update_entry(entry, options=new_options)
             await hass.async_block_till_done()
@@ -320,9 +318,8 @@ class TestSmartReload:
         new_options = {**entry.options, ConfKeys.LOCK_MODE.value: LockMode.FORCE_OPEN}
 
         with patch(
-            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-            new_callable=AsyncMock,
-            return_value=(30.0, 18.0),
+            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+            create_forecast_mock((30.0, 18.0)),
         ):
             hass.config_entries.async_update_entry(entry, options=new_options)
             await hass.async_block_till_done()
@@ -350,9 +347,8 @@ class TestSmartReload:
         number = GlobalExternalDaytimePositionNumber(coordinator)
 
         with patch(
-            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-            new_callable=AsyncMock,
-            return_value=(30.0, 18.0),
+            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+            create_forecast_mock((30.0, 18.0)),
         ):
             await number.async_set_native_value(37.0)
             await hass.async_block_till_done()

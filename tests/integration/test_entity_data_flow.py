@@ -12,7 +12,7 @@ See developer_docs/test-relevance-improvement-plan.md, Phase 2.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -34,6 +34,7 @@ from custom_components.smart_cover_automation.const import (
     DATA_COORDINATORS,
     NUMBER_KEY_DAILY_MAX_TEMPERATURE_THRESHOLD,
     NUMBER_KEY_DAILY_MIN_TEMPERATURE_THRESHOLD,
+    NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE,
     NUMBER_KEY_SUN_AZIMUTH_TOLERANCE,
     NUMBER_KEY_SUN_ELEVATION_THRESHOLD,
     SELECT_KEY_AUTOMATIC_REOPENING_MODE,
@@ -54,6 +55,8 @@ from custom_components.smart_cover_automation.const import (
     LockMode,
     ReopeningMode,
 )
+from custom_components.smart_cover_automation.sensor import HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS
+from tests.conftest import create_forecast_mock
 
 # ============================================================================
 # Constants
@@ -198,9 +201,8 @@ async def _setup_integration(
 
     # Patch the forecast retrieval
     with patch(
-        "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-        new_callable=AsyncMock,
-        return_value=(temp_max, 18.0),
+        "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+        create_forecast_mock((temp_max, 18.0)),
     ):
         assert await async_setup_component(hass, DOMAIN, {})
         await hass.async_block_till_done()
@@ -550,6 +552,60 @@ class TestSensorDataFlow:
         state = hass.states.get(entity_id)
         assert state is not None
         assert float(state.state) == 18.0
+
+    async def test_forecast_influence_slider_updates_diagnostic_sensors(
+        self,
+        hass: HomeAssistant,
+    ) -> None:
+        """Moving the slider refreshes all forecast sensors without a reload."""
+
+        entry = _create_config_entry(hass)
+        await _setup_integration(hass, entry)
+        coordinator = _get_coordinator(hass, entry)
+
+        def _sensor_values() -> dict[str, float]:
+            values = {}
+            for description in HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS:
+                entity_id = _entity_id_for_key(hass, entry, description.key)
+                assert entity_id is not None, f"{description.key} sensor not registered"
+                state = hass.states.get(entity_id)
+                assert state is not None
+                values[description.key] = float(state.state)
+            return values
+
+        slider_entity_id = _entity_id_for_key(hass, entry, NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE)
+        assert slider_entity_id is not None
+
+        with patch(
+            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+            create_forecast_mock((26.0, 18.0), (20.0, 15.0), (20.0, 15.0), (20.0, 15.0)),
+        ):
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+            assert _sensor_values() == {
+                "temp_effective_max": coordinator.data.temp_current_max,
+                "temp_effective_min": 18.0,
+                "temp_forecast_max": 20.0,
+                "temp_forecast_min": 15.0,
+                "heat_protection_forecast_weight_max": 0.0,
+                "heat_protection_forecast_weight_min": 0.0,
+            }
+            today_max = coordinator.data.temp_current_max
+
+            await hass.services.async_call("number", "set_value", {"entity_id": slider_entity_id, "value": 100}, blocking=True)
+            await hass.async_block_till_done()
+
+        assert _get_coordinator(hass, entry) is coordinator
+        assert _sensor_values() == pytest.approx(
+            {
+                "temp_effective_max": today_max / 3 + 20.0 * 2 / 3,
+                "temp_effective_min": 16.0,
+                "temp_forecast_max": 20.0,
+                "temp_forecast_min": 15.0,
+                "heat_protection_forecast_weight_max": 200 / 3,
+                "heat_protection_forecast_weight_min": 200 / 3,
+            }
+        )
 
 
 class TestNumberEntityDataFlow:
@@ -954,9 +1010,8 @@ class TestTimeEntityDataFlow:
         )
 
         with patch(
-            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-            new_callable=AsyncMock,
-            return_value=(HOT_TEMP, 18.0),
+            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+            create_forecast_mock((HOT_TEMP, 18.0)),
         ):
             await _setup_integration(hass, entry)
 
@@ -1026,9 +1081,8 @@ class TestTimeEntityDataFlow:
         )
 
         with patch(
-            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-            new_callable=AsyncMock,
-            return_value=(HOT_TEMP, 18.0),
+            "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+            create_forecast_mock((HOT_TEMP, 18.0)),
         ):
             await _setup_integration(hass, entry)
 

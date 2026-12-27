@@ -14,7 +14,7 @@ from homeassistant.components.number import (  # pyright: ignore[reportMissingIm
     NumberEntityDescription,
     NumberMode,
 )
-from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime  # pyright: ignore[reportMissingImports]
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTemperature, UnitOfTime  # pyright: ignore[reportMissingImports]
 
 from .config import ConfKeys
 from .const import (
@@ -24,12 +24,16 @@ from .const import (
     COVER_SFX_TILT_EXTERNAL_VALUE_NIGHT,
     COVER_SFX_TILT_MODE_DAY,
     COVER_SFX_TILT_MODE_NIGHT,
+    HEAT_PROTECTION_FORECAST_INFLUENCE_MAX,
+    HEAT_PROTECTION_FORECAST_INFLUENCE_MIN,
+    HEAT_PROTECTION_FORECAST_INFLUENCE_STEP,
     NUMBER_KEY_COVER_DAYTIME_EXTERNAL_POSITION,
     NUMBER_KEY_COVER_TILT_EXTERNAL_VALUE_DAY,
     NUMBER_KEY_COVER_TILT_EXTERNAL_VALUE_NIGHT,
     NUMBER_KEY_DAILY_MAX_TEMPERATURE_THRESHOLD,
     NUMBER_KEY_DAILY_MIN_TEMPERATURE_THRESHOLD,
     NUMBER_KEY_DAYTIME_EXTERNAL_POSITION,
+    NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE,
     NUMBER_KEY_MANUAL_OVERRIDE_DURATION,
     NUMBER_KEY_SUN_AZIMUTH_TOLERANCE,
     NUMBER_KEY_SUN_ELEVATION_MAX,
@@ -79,6 +83,7 @@ async def async_setup_entry(
         SunElevationMaxNumber(coordinator),
         DailyMaxTemperatureThresholdNumber(coordinator),
         DailyMinTemperatureThresholdNumber(coordinator),
+        HeatProtectionForecastInfluenceNumber(coordinator),
     ]
 
     if resolved.tilt_mode_day == TiltMode.EXTERNAL:
@@ -354,6 +359,33 @@ class DailyMinTemperatureThresholdNumber(IntegrationNumber):
             native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         )
         super().__init__(coordinator, entity_description, ConfKeys.DAILY_MIN_TEMPERATURE_THRESHOLD.value)
+
+
+#
+# HeatProtectionForecastInfluenceNumber
+#
+class HeatProtectionForecastInfluenceNumber(IntegrationNumber):
+    """Number entity for controlling how much the next days' forecast influences heat protection."""
+
+    def __init__(self, coordinator: DataUpdateCoordinator) -> None:
+        """Initialize the forecast influence number entity.
+
+        Args:
+            coordinator: The DataUpdateCoordinator that manages automation logic
+                         and provides state management for this number entity
+        """
+        entity_description = NumberEntityDescription(
+            key=NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE,
+            translation_key=NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE,
+            entity_category=EntityCategory.CONFIG,
+            icon="mdi:calendar-range",
+            native_min_value=HEAT_PROTECTION_FORECAST_INFLUENCE_MIN,
+            native_max_value=HEAT_PROTECTION_FORECAST_INFLUENCE_MAX,
+            native_step=HEAT_PROTECTION_FORECAST_INFLUENCE_STEP,
+            mode=NumberMode.SLIDER,
+            native_unit_of_measurement=PERCENTAGE,
+        )
+        super().__init__(coordinator, entity_description, ConfKeys.HEAT_PROTECTION_FORECAST_INFLUENCE.value)
 
 
 #

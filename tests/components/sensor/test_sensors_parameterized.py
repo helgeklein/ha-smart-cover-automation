@@ -8,6 +8,7 @@ Sensors tested:
 - SunAzimuthSensor (data-based)
 - SunElevationSensor (data-based)
 - TempCurrentMaxSensor (data-based)
+- HeatProtectionForecastSensor (data-based, one per description)
 - EveningClosureTimeSensor (config-based)
 
 Note: AutomationDisabledTimeRangeSensor has unique complex behavior and is
@@ -17,6 +18,7 @@ tested separately in test_automation_disabled_time_range.py
 from __future__ import annotations
 
 from datetime import time
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
@@ -25,8 +27,10 @@ import pytest
 from custom_components.smart_cover_automation import const
 from custom_components.smart_cover_automation.data import CoordinatorData
 from custom_components.smart_cover_automation.sensor import (
+    HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS,
     EveningClosureModeSensor,
     EveningClosureTimeSensor,
+    HeatProtectionForecastSensor,
     MorningOpeningModeSensor,
     MorningOpeningTimeSensor,
     SunAzimuthSensor,
@@ -91,6 +95,30 @@ SENSOR_CONFIGS = [
             (time(1, 0, 0), "01:00"),
         ],
     },
+]
+
+# Expected (icon, unit, device class) of the sensors that share one class
+HEAT_PROTECTION_FORECAST_SENSOR_PROPERTIES = {
+    "temp_effective_max": ("mdi:thermometer-chevron-up", "°C", "temperature"),
+    "temp_effective_min": ("mdi:thermometer-chevron-down", "°C", "temperature"),
+    "temp_forecast_max": ("mdi:thermometer-chevron-up", "°C", "temperature"),
+    "temp_forecast_min": ("mdi:thermometer-chevron-down", "°C", "temperature"),
+    "heat_protection_forecast_weight_max": ("mdi:scale-balance", "%", None),
+    "heat_protection_forecast_weight_min": ("mdi:scale-balance", "%", None),
+}
+SENSOR_CONFIGS += [
+    {
+        "sensor_class": partial(HeatProtectionForecastSensor, entity_description=description),
+        "key": description.key,
+        "translation_key": description.key,
+        "data_attribute": description.key,
+        "icon": HEAT_PROTECTION_FORECAST_SENSOR_PROPERTIES[description.key][0],
+        "native_unit_of_measurement": HEAT_PROTECTION_FORECAST_SENSOR_PROPERTIES[description.key][1],
+        "device_class": HEAT_PROTECTION_FORECAST_SENSOR_PROPERTIES[description.key][2],
+        "type": "data_based",
+        "test_values": [0.0, 23.33],
+    }
+    for description in HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS
 ]
 
 

@@ -9,7 +9,7 @@ See developer_docs/test-relevance-improvement-plan.md, Phase 5.
 from __future__ import annotations
 
 from typing import Any, cast
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.cover import CoverEntityFeature
@@ -36,6 +36,7 @@ from custom_components.smart_cover_automation.const import (
     LockMode,
 )
 from custom_components.smart_cover_automation.data import IntegrationConfigEntry
+from tests.conftest import create_forecast_mock
 
 # ============================================================================
 # Constants
@@ -198,9 +199,8 @@ async def _setup_two_instances(
     entry_b = _create_entry(hass, COVER_B, WEATHER_B, ENTRY_ID_B)
 
     with patch(
-        "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-        new_callable=AsyncMock,
-        return_value=(30.0, 18.0),
+        "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+        create_forecast_mock((30.0, 18.0)),
     ):
         # Load the first entry via async_setup_component
         assert await async_setup_component(hass, DOMAIN, {})

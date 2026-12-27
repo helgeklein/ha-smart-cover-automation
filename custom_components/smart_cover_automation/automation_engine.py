@@ -19,6 +19,14 @@ from .config import ResolvedConfig, resolve_effective_blocked_time_range_bounds
 from .cover_automation import CoverAutomation, CoverExecutionPlan, PendingTiltAction, SensorData
 from .cover_position_history import CoverPositionHistoryManager, _movement_cause_for_legacy_reason_key
 from .data import CoordinatorData
+from .heat_protection_forecast import (
+    DailyForecastBundle,
+    DailyForecastRecord,
+    DailyTemperatureForecast,
+    HeatProtectionTemperatureAssessment,
+    evaluate_heat_protection_temperature,
+    is_finite_number,
+)
 from .log import Log
 from .movement import AutomationManagedState, MovementDecision
 
@@ -33,6 +41,8 @@ class WeatherSnapshot:
     temp_max: float | None = None
     temp_min: float | None = None
     weather_condition: str | None = None
+    future_forecasts: tuple[DailyTemperatureForecast, ...] = ()
+    future_forecasts_date: date | None = None  # The day that future_forecasts was selected for
 
 
 @dataclass(slots=True)
@@ -216,10 +226,7 @@ class AutomationEngine:
         raw_date = payload.get("date")
         raw_temp_max = payload.get("temp_max")
         raw_temp_min = payload.get("temp_min")
-        if not isinstance(raw_date, str) or not isinstance(raw_temp_max, int | float):
-            self._current_day_temperature_extrema = None
-            return
-        if raw_temp_min is not None and not isinstance(raw_temp_min, int | float):
+        if not isinstance(raw_date, str) or not is_finite_number(raw_temp_max):
             self._current_day_temperature_extrema = None
             return
 
@@ -232,7 +239,8 @@ class AutomationEngine:
         self._current_day_temperature_extrema = CurrentDayTemperatureExtrema(
             forecast_date=forecast_date,
             temp_max=float(raw_temp_max),
-            temp_min=float(raw_temp_min) if raw_temp_min is not None else None,
+            # An unusable minimum must not discard a valid maximum
+            temp_min=float(raw_temp_min) if is_finite_number(raw_temp_min) else None,
         )
 
     def cancel_pending_cover_executions(self) -> None:
@@ -306,7 +314,7 @@ class AutomationEngine:
             return result
 
         # Gather sensor data
-        sensor_data, message = await self._gather_sensor_data(is_first_run)
+        sensor_data, message, forecast_bundle = await self._gather_sensor_data(is_first_run)
         if sensor_data is None:
             self.cancel_pending_cover_executions()
             # Critical data unavailable, automation canceled
@@ -329,6 +337,15 @@ class AutomationEngine:
         result.temp_current_min = sensor_data.temp_min
         result.temp_hot = sensor_data.temp_hot
         result.weather_sunny = sensor_data.weather_sunny
+        assessment = sensor_data.temperature_assessment
+        if assessment is not None:
+            result.temp_effective_max = assessment.effective_max
+            result.temp_effective_min = assessment.effective_min
+            result.temp_forecast_max = assessment.forecast_max
+            result.temp_forecast_min = assessment.forecast_min
+            result.heat_protection_forecast_weight_max = assessment.applied_forecast_weight_max * const.FRACTION_TO_PERCENT
+            if assessment.applied_forecast_weight_min is not None:
+                result.heat_protection_forecast_weight_min = assessment.applied_forecast_weight_min * const.FRACTION_TO_PERCENT
 
         # Log sensor states
         sensor_states = {
@@ -336,6 +353,12 @@ class AutomationEngine:
             "sun_elevation": result.sun_elevation,
             "temp_current_max": result.temp_current_max,
             "temp_current_min": result.temp_current_min,
+            "temp_effective_max": result.temp_effective_max,
+            "temp_effective_min": result.temp_effective_min,
+            "temp_forecast_max": result.temp_forecast_max,
+            "temp_forecast_min": result.temp_forecast_min,
+            "heat_protection_forecast_weight_max": result.heat_protection_forecast_weight_max,
+            "heat_protection_forecast_weight_min": result.heat_protection_forecast_weight_min,
             "temp_hot": result.temp_hot,
             "weather_sunny": result.weather_sunny,
         }
@@ -358,6 +381,7 @@ class AutomationEngine:
             "sun_elevation_threshold": self.resolved.sun_elevation_threshold,
             "daily_max_temperature_threshold": self.resolved.daily_max_temperature_threshold,
             "daily_min_temperature_threshold": self.resolved.daily_min_temperature_threshold,
+            "heat_protection_forecast_influence": self.resolved.heat_protection_forecast_influence,
             "manual_override_duration": self.resolved.manual_override_duration,
             "automation_disabled_time_range": self.resolved.automation_disabled_time_range,
             "automation_disabled_time_range_mode": self.resolved.automation_disabled_time_range_mode,
@@ -410,7 +434,7 @@ class AutomationEngine:
             if (
                 blocked_time_range_started or startup_pre_close_window_active
             ) and self.resolved.automation_disabled_time_range_pre_close_enabled:
-                message = await self._run_blocked_time_range_pre_close(cover_states, result)
+                message = await self._run_blocked_time_range_pre_close(cover_states, result, forecast_bundle)
                 self._log_automation_result(message, const.LogSeverity.INFO)
                 return result
 
@@ -485,10 +509,11 @@ class AutomationEngine:
         self,
         cover_states: dict[str, State | None],
         result: CoordinatorData,
+        forecast_bundle: DailyForecastBundle | None,
     ) -> str:
         """Run the forecast-driven pre-close at blocked-time start."""
 
-        pre_close_sensor_data, message = await self._build_blocked_time_range_pre_close_sensor_data()
+        pre_close_sensor_data, message = await self._build_blocked_time_range_pre_close_sensor_data(forecast_bundle)
         if pre_close_sensor_data is None:
             return message
 
@@ -518,10 +543,18 @@ class AutomationEngine:
 
         return sensor_data.temp_hot is True and sensor_data.weather_sunny is True
 
-    async def _build_blocked_time_range_pre_close_sensor_data(self) -> tuple[SensorData | None, str]:
-        """Build the forecast-only sensor snapshot used for blocked-time pre-close."""
+    async def _build_blocked_time_range_pre_close_sensor_data(
+        self, forecast_bundle: DailyForecastBundle | None
+    ) -> tuple[SensorData | None, str]:
+        """Build the forecast-only sensor snapshot used for blocked-time pre-close.
 
-        from .ha_interface import InvalidSensorReadingError, WeatherEntityNotFoundError
+        Args:
+            forecast_bundle: The forecast fetched earlier in this run, or None if that failed.
+                             It isn't fetched again here.
+
+        Returns:
+            Tuple of (SensorData object or None if sun data is unavailable, message)
+        """
 
         target_datetime = self._get_blocked_time_range_end_datetime(dt_util.now())
         target_date = dt_util.as_local(target_datetime).date()
@@ -540,31 +573,24 @@ class AutomationEngine:
         temp_min: float | None = None
         weather_condition: str | None = None
 
-        try:
-            temp_max, temp_min, weather_condition = await self._ha_interface.get_forecast_snapshot_for_date(
-                self.resolved.weather_entity_id,
-                target_date,
-                log_context=f"next-morning pre-close forecast for {target_date.isoformat()}",
-            )
-            if temp_max is None:
-                weather_messages.append("Forecast temperature unavailable for the next blocked-time exit")
-            if weather_condition is None:
-                weather_messages.append("Forecast sunshine state unavailable for the next blocked-time exit")
-        except InvalidSensorReadingError, WeatherEntityNotFoundError:
+        target_record = forecast_bundle.get_base_day(target_date) if forecast_bundle is not None else None
+        if target_record is not None:
+            temp_max = target_record.temp_max
+            temp_min = target_record.temp_min
+            weather_condition = target_record.condition
+
+        if temp_max is None:
             weather_messages.append("Forecast temperature unavailable for the next blocked-time exit")
-            weather_messages.append("Forecast sunshine state unavailable for the next blocked-time exit")
-        except Exception as err:
-            self._logger.error(f"Unexpected error getting forecast snapshot for blocked-time pre-close: {err}")
-            weather_messages.append("Forecast temperature unavailable for the next blocked-time exit")
+        if weather_condition is None:
             weather_messages.append("Forecast sunshine state unavailable for the next blocked-time exit")
 
-        temp_hot: bool | None = None
-        meets_daily_max_threshold: bool | None = None
-        meets_daily_min_threshold: bool | None = None
-        if temp_max is not None:
-            meets_daily_max_threshold = temp_max >= self.resolved.daily_max_temperature_threshold
-            meets_daily_min_threshold = temp_min >= self.resolved.daily_min_temperature_threshold if temp_min is not None else None
-            temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False)
+        if forecast_bundle is not None:
+            self._log_missing_pre_close_forecast_fields(target_date, target_record)
+
+        assessment: HeatProtectionTemperatureAssessment | None = None
+        if forecast_bundle is not None and temp_max is not None:
+            assessment = self._evaluate_temperature(target_date, temp_max, temp_min, forecast_bundle.get_future_temperatures(target_date))
+        temp_hot = assessment.temp_hot if assessment is not None else None
 
         weather_sunny = weather_condition.lower() in const.WEATHER_SUNNY_CONDITIONS if isinstance(weather_condition, str) else None
         temp_state = "hot" if temp_hot is True else "not hot" if temp_hot is False else "unknown"
@@ -574,9 +600,10 @@ class AutomationEngine:
             temp_state,
             temp_max,
             temp_min,
-            meets_daily_max_threshold,
-            meets_daily_min_threshold,
+            assessment.meets_daily_max_threshold if assessment is not None else None,
+            assessment.meets_daily_min_threshold if assessment is not None else None,
         )
+        self._log_temperature_assessment("pre-closure", assessment)
         self._logger.debug("Next day weather condition used for pre-closure: %s", sunny_state)
         message = "; ".join(dict.fromkeys(weather_messages))
 
@@ -594,6 +621,7 @@ class AutomationEngine:
                 ignore_weather_external_controls=True,
                 sun_samples=sun_samples,
                 pre_closing=True,
+                temperature_assessment=assessment,
             ),
             message,
         )
@@ -778,14 +806,15 @@ class AutomationEngine:
     #
     # _gather_sensor_data
     #
-    async def _gather_sensor_data(self, is_first_run: bool = False) -> tuple[SensorData | None, str]:
+    async def _gather_sensor_data(self, is_first_run: bool = False) -> tuple[SensorData | None, str, DailyForecastBundle | None]:
         """Gather all sensor data needed for automation.
 
         Args:
             is_first_run: True if this is the first iteration after startup
 
         Returns:
-            Tuple of (SensorData object or None if unavailable, error message if failed)
+            Tuple of (SensorData object or None if unavailable, error message if failed,
+            forecast fetched in this run or None if unavailable)
         """
         from .coordinator import SunSensorNotFoundError
         from .ha_interface import InvalidSensorReadingError, WeatherEntityNotFoundError
@@ -798,11 +827,11 @@ class AutomationEngine:
             raise
         except InvalidSensorReadingError as err:
             # InvalidSensorReadingError means sun data temporarily unavailable
-            return (None, str(err))
+            return (None, str(err), None)
         except Exception as err:
             # Unexpected error - log and treat as temporary unavailability
             self._logger.error(f"Unexpected error getting sun data: {err}")
-            return (None, f"Unexpected error getting sun data: {err}")
+            return (None, f"Unexpected error getting sun data: {err}", None)
 
         weather_messages: list[str] = []
 
@@ -815,27 +844,46 @@ class AutomationEngine:
             temp_max = self._weather_snapshot.temp_max
         if temp_min is None:
             temp_min = self._weather_snapshot.temp_min
-        temperature_available = temp_max is not None
 
+        forecast_bundle: DailyForecastBundle | None = None
+        unexpected_forecast_error = False
         try:
-            forecast_temp_max, forecast_temp_min = await self._ha_interface.get_daily_temperature_extrema(self.resolved.weather_entity_id)
-            temp_max, temp_min = self._set_current_day_temperature_extrema(current_day, forecast_temp_max, forecast_temp_min)
-            self._weather_snapshot.temp_max = temp_max
-            self._weather_snapshot.temp_min = temp_min
-            temperature_available = True
-        except InvalidSensorReadingError, WeatherEntityNotFoundError:
-            if temperature_available:
+            forecast_bundle = await self._ha_interface.get_daily_forecast_bundle(self.resolved.weather_entity_id)
+        except (InvalidSensorReadingError, WeatherEntityNotFoundError) as err:
+            self._logger.debug("Weather forecast unavailable: %s", err)
+        except Exception as err:
+            self._logger.error(f"Unexpected error getting weather forecast data: {err}")
+            unexpected_forecast_error = True
+
+        current_day_forecast_available = False
+        if forecast_bundle is not None:
+            # Unlike the current day's extrema, future days always follow the latest forecast
+            self._weather_snapshot.future_forecasts = forecast_bundle.get_future_temperatures(current_day)
+            self._weather_snapshot.future_forecasts_date = current_day
+
+            today_record = forecast_bundle.get_base_day(current_day)
+            if today_record is not None and today_record.temp_max is not None:
+                current_day_forecast_available = True
+                if today_record.temp_min is None:
+                    self._log_missing_forecast_minimum(current_day)
+                temp_max, temp_min = self._set_current_day_temperature_extrema(current_day, today_record.temp_max, today_record.temp_min)
+                self._weather_snapshot.temp_max = temp_max
+                self._weather_snapshot.temp_min = temp_min
+            else:
+                self._log_missing_forecast_maximum(current_day)
+
+        if not current_day_forecast_available:
+            if unexpected_forecast_error:
+                if temp_max is not None:
+                    weather_messages.append(
+                        "Weather forecast unavailable due to an unexpected error, continuing with last known forecast temperatures"
+                    )
+                else:
+                    weather_messages.append("Weather forecast unavailable due to an unexpected error")
+            elif temp_max is not None:
                 weather_messages.append("Weather forecast unavailable, continuing with last known forecast temperatures")
             else:
                 weather_messages.append("Weather forecast unavailable, skipping weather-dependent actions that require forecast data")
-        except Exception as err:
-            self._logger.error(f"Unexpected error getting weather forecast data: {err}")
-            if temperature_available:
-                weather_messages.append(
-                    "Weather forecast unavailable due to an unexpected error, continuing with last known forecast temperatures"
-                )
-            else:
-                weather_messages.append("Weather forecast unavailable due to an unexpected error")
 
         weather_condition = self._weather_snapshot.weather_condition
         condition_available = weather_condition is not None
@@ -861,13 +909,11 @@ class AutomationEngine:
         # Calculate derived values
         temp_hot: bool | None = None
         hot_source = "unavailable"
-        meets_daily_max_threshold: bool | None = None
-        meets_daily_min_threshold: bool | None = None
-        if temperature_available and temp_max is not None:
-            meets_daily_max_threshold = temp_max >= self.resolved.daily_max_temperature_threshold
-            # Missing forecast lows should not disable the whole automation cycle.
-            meets_daily_min_threshold = temp_min >= self.resolved.daily_min_temperature_threshold if temp_min is not None else None
-            temp_hot = meets_daily_max_threshold and (meets_daily_min_threshold is not False)
+        assessment: HeatProtectionTemperatureAssessment | None = None
+        if temp_max is not None:
+            # If the forecast is unavailable, the snapshot still holds the future days fetched earlier today, if any
+            assessment = self._evaluate_temperature(current_day, temp_max, temp_min, self._weather_snapshot.future_forecasts)
+            temp_hot = assessment.temp_hot
             hot_source = "forecast thresholds" if temp_min is not None else "forecast daily max threshold"
 
         weather_hot_external_control = self.config.get(const.SWITCH_KEY_WEATHER_HOT_EXTERNAL_CONTROL)
@@ -894,9 +940,10 @@ class AutomationEngine:
             hot_source,
             temp_max,
             temp_min,
-            meets_daily_max_threshold,
-            meets_daily_min_threshold,
+            assessment.meets_daily_max_threshold if assessment is not None else None,
+            assessment.meets_daily_min_threshold if assessment is not None else None,
         )
+        self._log_temperature_assessment("current day", assessment)
         self._logger.debug(
             "Current weather condition: %s (source: %s)",
             "sunny" if weather_sunny is True else "not sunny" if weather_sunny is False else "unknown",
@@ -931,12 +978,91 @@ class AutomationEngine:
                 pre_sunrise_morning_opening=pre_sunrise_morning_opening,
                 has_valid_external_evening_closure_time=has_valid_external_evening_closure_time,
                 has_valid_external_morning_opening_time=has_valid_external_morning_opening_time,
+                temperature_assessment=assessment,
             ),
             message,
+            forecast_bundle,
         )
 
+    def _evaluate_temperature(
+        self,
+        base_date: date,
+        temp_max: float,
+        temp_min: float | None,
+        future_forecasts: tuple[DailyTemperatureForecast, ...],
+    ) -> HeatProtectionTemperatureAssessment:
+        """Evaluate one day's temperatures against the configured heat protection settings."""
+
+        return evaluate_heat_protection_temperature(
+            base_date=base_date,
+            today_max=temp_max,
+            today_min=temp_min,
+            future_forecasts=future_forecasts,
+            forecast_influence=self.resolved.heat_protection_forecast_influence,
+            daily_max_threshold=self.resolved.daily_max_temperature_threshold,
+            daily_min_threshold=self.resolved.daily_min_temperature_threshold,
+        )
+
+    def _log_temperature_assessment(self, context: str, assessment: HeatProtectionTemperatureAssessment | None) -> None:
+        """Log the intermediate values of a temperature evaluation."""
+
+        if assessment is None:
+            return
+
+        self._logger.debug(
+            "Forecast-aware temperatures for %s: influence=%s%%, effective_max=%s, effective_min=%s, forecast_max=%s, forecast_min=%s, "
+            "applied_forecast_weight_max=%s, applied_forecast_weight_min=%s",
+            context,
+            self.resolved.heat_protection_forecast_influence,
+            assessment.effective_max,
+            assessment.effective_min,
+            assessment.forecast_max,
+            assessment.forecast_min,
+            assessment.applied_forecast_weight_max,
+            assessment.applied_forecast_weight_min,
+        )
+
+    def _log_missing_forecast_maximum(self, forecast_date: date) -> None:
+        """Warn that the forecast has no daily high for a required day."""
+
+        self._logger.warning(
+            "Could not extract forecast maximum temperature from %s for %s",
+            self.resolved.weather_entity_id,
+            forecast_date.isoformat(),
+        )
+
+    def _log_missing_forecast_minimum(self, forecast_date: date) -> None:
+        """Warn that the forecast has no daily low for a required day."""
+
+        self._logger.warning(
+            "Could not extract forecast minimum temperature from %s for %s. Continuing with daily max only.",
+            self.resolved.weather_entity_id,
+            forecast_date.isoformat(),
+        )
+
+    def _log_missing_pre_close_forecast_fields(self, target_date: date, target_record: DailyForecastRecord | None) -> None:
+        """Warn about forecast data that pre-close needs but the provider didn't return."""
+
+        if target_record is None:
+            self._logger.warning("Could not find weather forecast from %s for %s", self.resolved.weather_entity_id, target_date.isoformat())
+            return
+
+        if target_record.temp_max is None:
+            self._log_missing_forecast_maximum(target_date)
+        if target_record.temp_min is None:
+            self._log_missing_forecast_minimum(target_date)
+        if target_record.condition is None:
+            self._logger.warning(
+                "Could not extract forecast condition from %s for %s", self.resolved.weather_entity_id, target_date.isoformat()
+            )
+
     def _clear_expired_current_day_temperature_extrema(self, current_day: date) -> None:
-        """Drop persisted day-specific extrema when the local date rolls over."""
+        """Drop day-specific extrema and future forecasts when the local date rolls over."""
+
+        # The future forecasts carry their own date because they may be available without current-day extrema
+        if self._weather_snapshot.future_forecasts_date not in (None, current_day):
+            self._weather_snapshot.future_forecasts = ()
+            self._weather_snapshot.future_forecasts_date = None
 
         if self._current_day_temperature_extrema is None:
             return

@@ -106,9 +106,10 @@ class AutomationStateStore:
         raw_date = raw_extrema.get("date")
         raw_temp_max = raw_extrema.get("temp_max")
         raw_temp_min = raw_extrema.get("temp_min")
-        if not isinstance(raw_date, str) or not isinstance(raw_temp_max, int | float):
+        # bool is a subclass of int and would be coerced to 0.0 or 1.0
+        if not isinstance(raw_date, str) or not isinstance(raw_temp_max, int | float) or isinstance(raw_temp_max, bool):
             return None
-        if raw_temp_min is not None and not isinstance(raw_temp_min, int | float):
+        if raw_temp_min is not None and (not isinstance(raw_temp_min, int | float) or isinstance(raw_temp_min, bool)):
             return None
 
         return {

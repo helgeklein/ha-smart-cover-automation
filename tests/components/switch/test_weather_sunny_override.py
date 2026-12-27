@@ -31,7 +31,7 @@ from custom_components.smart_cover_automation.switch import (
     WeatherHotExternalControlSwitch,
     WeatherSunnyExternalControlSwitch,
 )
-from tests.conftest import MOCK_WEATHER_ENTITY_ID
+from tests.conftest import MOCK_WEATHER_ENTITY_ID, create_forecast_mock
 
 
 @pytest.fixture
@@ -444,7 +444,7 @@ class TestWeatherSunnyOverrideInEngine:
 
         ha_interface = MagicMock()
         ha_interface.get_sun_data = MagicMock(return_value=(180.0, 45.0))
-        ha_interface.get_daily_temperature_extrema = AsyncMock(return_value=(28.0, 18.0))
+        ha_interface.get_daily_forecast_bundle = create_forecast_mock((28.0, 18.0))
         ha_interface.get_weather_condition = MagicMock(return_value="cloudy")
         return ha_interface
 
@@ -475,7 +475,7 @@ class TestWeatherSunnyOverrideInEngine:
             logger=mock_logger,
         )
 
-        sensor_data, message = await engine._gather_sensor_data()
+        sensor_data, message, _ = await engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.weather_sunny is True
@@ -497,7 +497,7 @@ class TestWeatherSunnyOverrideInEngine:
             logger=mock_logger,
         )
 
-        sensor_data, message = await engine._gather_sensor_data()
+        sensor_data, message, _ = await engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.weather_sunny is False
@@ -518,13 +518,13 @@ class TestWeatherSunnyOverrideInEngine:
 
         # Forecast is cloudy → should be not sunny
         mock_ha_interface.get_weather_condition.return_value = "cloudy"
-        sensor_data, message = await engine._gather_sensor_data()
+        sensor_data, message, _ = await engine._gather_sensor_data()
         assert sensor_data is not None
         assert sensor_data.weather_sunny is False
 
         # Change forecast to sunny → should now be sunny
         mock_ha_interface.get_weather_condition.return_value = "sunny"
-        sensor_data, message = await engine._gather_sensor_data()
+        sensor_data, message, _ = await engine._gather_sensor_data()
         assert sensor_data is not None
         assert sensor_data.weather_sunny is True
 
@@ -562,7 +562,7 @@ class TestWeatherHotOverrideInEngine:
 
         ha_interface = MagicMock()
         ha_interface.get_sun_data = MagicMock(return_value=(180.0, 45.0))
-        ha_interface.get_daily_temperature_extrema = AsyncMock(return_value=(18.0, 16.0))
+        ha_interface.get_daily_forecast_bundle = create_forecast_mock((18.0, 16.0))
         ha_interface.get_weather_condition = MagicMock(return_value="cloudy")
         return ha_interface
 
@@ -592,7 +592,7 @@ class TestWeatherHotOverrideInEngine:
             logger=mock_logger,
         )
 
-        sensor_data, message = await engine._gather_sensor_data()
+        sensor_data, message, _ = await engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is True
@@ -602,7 +602,7 @@ class TestWeatherHotOverrideInEngine:
 
         from custom_components.smart_cover_automation.automation_engine import AutomationEngine
 
-        mock_ha_interface.get_daily_temperature_extrema.return_value = (28.0, 18.0)
+        mock_ha_interface.get_daily_forecast_bundle = create_forecast_mock((28.0, 18.0))
         config_with_override = {**basic_config, SWITCH_KEY_WEATHER_HOT_EXTERNAL_CONTROL: False}
         resolved = resolve(basic_config)
 
@@ -613,7 +613,7 @@ class TestWeatherHotOverrideInEngine:
             logger=mock_logger,
         )
 
-        sensor_data, message = await engine._gather_sensor_data()
+        sensor_data, message, _ = await engine._gather_sensor_data()
 
         assert sensor_data is not None
         assert sensor_data.temp_hot is False

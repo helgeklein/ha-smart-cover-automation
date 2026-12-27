@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.cover import ATTR_CURRENT_TILT_POSITION, CoverEntityFeature
@@ -52,6 +52,7 @@ from custom_components.smart_cover_automation.cover_automation import (
 )
 from custom_components.smart_cover_automation.ha_interface import HomeAssistantInterface
 from custom_components.smart_cover_automation.movement import MovementControlReason, MovementDecision, MovementDirection
+from tests.conftest import create_forecast_mock
 
 # --- Test entity IDs ---
 TEST_COVER_1 = "cover.runtime_test_cover_1"
@@ -266,7 +267,7 @@ async def _setup_integration(
 
     The ``weather.get_forecasts`` HA service requires a real weather
     platform entity (not just a state), so we patch
-    ``HomeAssistantInterface.get_daily_temperature_extrema`` to return the desired
+    ``HomeAssistantInterface.get_daily_forecast_bundle`` to return the desired
     forecast temperatures directly. Everything else in the chain — coordinator,
     automation engine, cover automation, and cover service calls — runs
     through real HA code.
@@ -323,9 +324,8 @@ async def _setup_integration(
     # The rest of the chain (coordinator → engine → cover automation → HA service calls)
     # runs unpatched through real HA code.
     with patch(
-        "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_temperature_extrema",
-        new_callable=AsyncMock,
-        return_value=(temp_max, 18.0),
+        "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
+        create_forecast_mock((temp_max, 18.0)),
     ):
         assert await async_setup_component(hass, DOMAIN, {})
         await hass.async_block_till_done()
@@ -756,9 +756,8 @@ class TestRuntimeBehavior:
 
             with patch.object(
                 HomeAssistantInterface,
-                "get_daily_temperature_extrema",
-                new_callable=AsyncMock,
-                return_value=(COMFORTABLE_TEMP, 18.0),
+                "get_daily_forecast_bundle",
+                create_forecast_mock((COMFORTABLE_TEMP, 18.0)),
             ):
                 await _trigger_coordinator_update(hass)
 
@@ -1018,9 +1017,8 @@ class TestRuntimeBehavior:
         # Now change the weather forecast to hot by patching the forecast method
         with patch.object(
             HomeAssistantInterface,
-            "get_daily_temperature_extrema",
-            new_callable=AsyncMock,
-            return_value=(HOT_TEMP, 18.0),
+            "get_daily_forecast_bundle",
+            create_forecast_mock((HOT_TEMP, 18.0)),
         ):
             # Trigger a coordinator update cycle
             await _trigger_coordinator_update(hass)
@@ -1092,9 +1090,8 @@ class TestRuntimeBehavior:
 
             with patch.object(
                 HomeAssistantInterface,
-                "get_daily_temperature_extrema",
-                new_callable=AsyncMock,
-                return_value=(COMFORTABLE_TEMP, 18.0),
+                "get_daily_forecast_bundle",
+                create_forecast_mock((COMFORTABLE_TEMP, 18.0)),
             ):
                 await _trigger_coordinator_update(hass)
 
@@ -1167,9 +1164,8 @@ class TestRuntimeBehavior:
 
             with patch.object(
                 HomeAssistantInterface,
-                "get_daily_temperature_extrema",
-                new_callable=AsyncMock,
-                return_value=(HOT_TEMP, 18.0),
+                "get_daily_forecast_bundle",
+                create_forecast_mock((HOT_TEMP, 18.0)),
             ):
                 await _trigger_coordinator_update(hass)
 
@@ -1240,9 +1236,8 @@ class TestRuntimeBehavior:
 
             with patch.object(
                 HomeAssistantInterface,
-                "get_daily_temperature_extrema",
-                new_callable=AsyncMock,
-                return_value=(COMFORTABLE_TEMP, 18.0),
+                "get_daily_forecast_bundle",
+                create_forecast_mock((COMFORTABLE_TEMP, 18.0)),
             ):
                 await _trigger_coordinator_update(hass)
 

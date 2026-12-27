@@ -303,6 +303,16 @@ SENSOR_KEY_SUN_AZIMUTH: Final[str] = "sun_azimuth"  # Key for the sun azimuth se
 SENSOR_KEY_SUN_ELEVATION: Final[str] = "sun_elevation"  # Key for the sun sun_elevation sensor entity
 SENSOR_KEY_TEMP_CURRENT_MAX: Final[str] = "temp_current_max"  # Key for the current maximum temperature sensor entity
 SENSOR_KEY_TEMP_CURRENT_MIN: Final[str] = "temp_current_min"  # Key for the current minimum temperature sensor entity
+SENSOR_KEY_TEMP_EFFECTIVE_MAX: Final[str] = "temp_effective_max"  # Key for the effective maximum temperature sensor entity
+SENSOR_KEY_TEMP_EFFECTIVE_MIN: Final[str] = "temp_effective_min"  # Key for the effective minimum temperature sensor entity
+SENSOR_KEY_TEMP_FORECAST_MAX: Final[str] = "temp_forecast_max"  # Key for the forecast maximum temperature sensor entity
+SENSOR_KEY_TEMP_FORECAST_MIN: Final[str] = "temp_forecast_min"  # Key for the forecast minimum temperature sensor entity
+SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MAX: Final[str] = (
+    "heat_protection_forecast_weight_max"  # Key for the sensor entity with the forecast weight applied to the maximum temperature
+)
+SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MIN: Final[str] = (
+    "heat_protection_forecast_weight_min"  # Key for the sensor entity with the forecast weight applied to the minimum temperature
+)
 SENSOR_KEY_LOCK_MODE: Final[str] = "lock_mode"  # Key for the lock mode sensor entity
 SELECT_KEY_LOCK_MODE: Final[str] = "lock_mode"  # Key for the lock mode select entity
 SELECT_KEY_AUTOMATIC_REOPENING_MODE: Final[str] = "automatic_reopening_mode"  # Key for the automatic reopening mode select entity
@@ -318,6 +328,9 @@ NUMBER_KEY_DAILY_MAX_TEMPERATURE_THRESHOLD: Final[str] = (
 )
 NUMBER_KEY_DAILY_MIN_TEMPERATURE_THRESHOLD: Final[str] = (
     "daily_min_temperature_threshold"  # Key for the daily min temperature threshold number entity
+)
+NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE: Final[str] = (
+    "heat_protection_forecast_influence"  # Key for the heat protection forecast influence number entity
 )
 NUMBER_KEY_SUN_ELEVATION_THRESHOLD: Final[str] = "sun_elevation_threshold"  # Key for the sun elevation threshold number entity
 NUMBER_KEY_SUN_ELEVATION_MAX: Final[str] = "sun_elevation_max"  # Key for the maximum sun elevation number entity
@@ -367,6 +380,19 @@ OPTION_KEY_TILT_DELAYS_IN_SECONDS: Final = "tilt_delays_in_seconds"
 
 # Coordinator
 UPDATE_INTERVAL: Final = timedelta(seconds=60)
+
+# Forecast-aware heat protection
+HEAT_PROTECTION_FORECAST_HORIZON_DAYS: Final[int] = 3  # Number of future days considered after the evaluated day
+HEAT_PROTECTION_FORECAST_INFLUENCE_MIN: Final[int] = 0  # Minimum forecast influence (%)
+HEAT_PROTECTION_FORECAST_INFLUENCE_MAX: Final[int] = 100  # Maximum forecast influence (%)
+HEAT_PROTECTION_FORECAST_INFLUENCE_STEP: Final[int] = 5  # Step size of the forecast influence slider (%)
+DEFAULT_HEAT_PROTECTION_FORECAST_INFLUENCE: Final[int] = 0  # By default, only the current day is evaluated
+# Relative weights of the future days (+1, +2, +3)
+HEAT_PROTECTION_FORECAST_DAY_WEIGHTS: Final[tuple[float, float, float]] = (3.0, 2.0, 1.0)
+HEAT_PROTECTION_FORECAST_MAX_SHARE: Final[float] = 2.0 / 3.0  # Total forecast weight at maximum influence (3:3:2:1 across all days)
+HEAT_PROTECTION_TEMPERATURE_TOLERANCE: Final[float] = 1e-9  # Absorbs floating-point rounding noise in threshold comparisons (°C)
+FRACTION_TO_PERCENT: Final[float] = 100.0  # Conversion factor from fractions (0..1) to percentages
+
 MAX_COVER_MOVEMENT_STAGGER_DELAY_SECONDS: Final[int] = 3600
 SUNSET_CLOSING_WINDOW_MINUTES: Final[int] = 10  # Duration of the evening closure window
 

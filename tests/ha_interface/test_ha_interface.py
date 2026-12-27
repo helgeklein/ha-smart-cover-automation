@@ -12,9 +12,9 @@ a clean abstraction layer over Home Assistant's APIs. Tests cover:
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components.cover import ATTR_POSITION, ATTR_TILT_POSITION, CoverEntityFeature
@@ -41,6 +41,7 @@ from custom_components.smart_cover_automation.ha_interface import (
     ServiceCallError,
     WeatherEntityNotFoundError,
 )
+from custom_components.smart_cover_automation.heat_protection_forecast import DailyForecastRecord, DailyTemperatureForecast
 
 if TYPE_CHECKING:
     pass
@@ -885,215 +886,119 @@ class TestGetMaxTemperature:
         assert result == pytest.approx(27.0)
 
 
-class TestGetDailyTemperatureExtrema:
-    """Test get_daily_temperature_extrema method."""
+class TestGetDailyForecastBundle:
+    """Test get_daily_forecast_bundle method."""
 
-    #
-    # test_get_daily_temperature_extrema_success
-    #
-    async def test_get_daily_temperature_extrema_success(self, ha_interface: HomeAssistantInterface, mock_hass: MagicMock) -> None:
-        """Test successfully retrieving maximum and minimum temperatures from forecast."""
+    BASE_DATE = date(2026, 5, 24)
+
+    @staticmethod
+    def _prepare(mock_hass: MagicMock, forecast: list[Any], unit: str = UnitOfTemperature.CELSIUS) -> None:
+        """Provide a weather entity and its response to the forecast service call."""
 
         mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {}
+        mock_weather_state.attributes = {ATTR_WEATHER_TEMPERATURE_UNIT: unit}
         mock_hass.states.get.return_value = mock_weather_state
-        forecast_list = [{"datetime": "2026-04-08T00:00:00+00:00", "native_temperature": 28.5, "native_templow": 18.0}]
+        mock_hass.services.async_call = AsyncMock(return_value={MOCK_WEATHER_ENTITY_ID: {"forecast": forecast}})
 
-        with (
-            patch.object(
-                ha_interface,
-                "_get_forecast_list",
-                new=AsyncMock(return_value=forecast_list),
-            ),
-            patch.object(
-                ha_interface,
-                "_find_day_forecast",
-                side_effect=[
-                    ("today", {"native_temperature": 28.5, "native_templow": 18.0}),
-                    ("today", {"native_temperature": 28.5, "native_templow": 18.0}),
-                ],
-            ) as mock_find_day_forecast,
-        ):
-            result = await ha_interface.get_daily_temperature_extrema(MOCK_WEATHER_ENTITY_ID)
+    @classmethod
+    def _entry(cls, offset: int, **fields: Any) -> dict[str, Any]:
+        """Create one forecast entry for the day with the given offset from the base date."""
 
-        assert result == (28.5, 18.0)
-        assert mock_find_day_forecast.call_args_list == [
-            call(forecast_list, "max"),
-            call(forecast_list, "min"),
-        ]
+        return {"datetime": f"{(cls.BASE_DATE + timedelta(days=offset)).isoformat()}T00:00:00+00:00", **fields}
 
-    #
-    # test_get_daily_temperature_extrema_missing_min
-    #
-    async def test_get_daily_temperature_extrema_missing_min(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-        mock_logger: MagicMock,
+    async def test_parses_all_days_with_one_service_call(
+        self, ha_interface: HomeAssistantInterface, mock_hass: MagicMock, mock_logger: MagicMock
     ) -> None:
-        """Test fallback when the forecast low temperature is unavailable."""
+        """All days should be kept, including those beyond today's horizon, which pre-close needs."""
 
-        mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {}
-        mock_hass.states.get.return_value = mock_weather_state
-        forecast_list = [{"datetime": "2026-04-08T00:00:00+00:00", "native_temperature": 28.5}]
-
-        with (
-            patch.object(
-                ha_interface,
-                "_get_forecast_list",
-                new=AsyncMock(return_value=forecast_list),
-            ),
-            patch.object(
-                ha_interface,
-                "_find_day_forecast",
-                side_effect=[
-                    ("today", {"native_temperature": 28.5}),
-                    ("today", {"native_temperature": 28.5}),
-                ],
-            ),
-        ):
-            result = await ha_interface.get_daily_temperature_extrema(MOCK_WEATHER_ENTITY_ID)
-
-        assert result == (28.5, None)
-        mock_logger.warning.assert_any_call(
-            "Could not extract forecast minimum temperature from %s for %s. Continuing with daily max only.",
-            MOCK_WEATHER_ENTITY_ID,
-            "today",
+        self._prepare(
+            mock_hass, [self._entry(offset, temperature=20.0 + offset, templow=10.0 + offset, condition="sunny") for offset in range(6)]
         )
 
-    async def test_get_daily_temperature_extrema_missing_max_day_forecast(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-    ) -> None:
-        """Test error when no applicable daily maximum forecast can be selected."""
+        bundle = await ha_interface.get_daily_forecast_bundle(MOCK_WEATHER_ENTITY_ID)
 
-        mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {}
-        mock_hass.states.get.return_value = mock_weather_state
-        forecast_list = [{"datetime": "2026-04-08T00:00:00+00:00", "native_temperature": 28.5}]
+        assert mock_hass.services.async_call.await_count == 1
+        assert list(bundle.entries_by_date) == [self.BASE_DATE + timedelta(days=offset) for offset in range(6)]
+        last_date = self.BASE_DATE + timedelta(days=5)
+        assert bundle.get_base_day(last_date) == DailyForecastRecord(last_date, 25.0, 15.0, "sunny")
+        mock_logger.warning.assert_not_called()
 
-        with (
-            patch.object(
-                ha_interface,
-                "_get_forecast_list",
-                new=AsyncMock(return_value=forecast_list),
-            ),
-            patch.object(
-                ha_interface,
-                "_find_day_forecast",
-                return_value=None,
-            ),
-        ):
-            with pytest.raises(InvalidSensorReadingError, match="Forecast temperature unavailable"):
-                await ha_interface.get_daily_temperature_extrema(MOCK_WEATHER_ENTITY_ID)
+    async def test_converts_all_days_to_celsius(self, ha_interface: HomeAssistantInterface, mock_hass: MagicMock) -> None:
+        """Fahrenheit temperatures should be converted for the base day and future days."""
 
-    async def test_get_daily_temperature_extrema_max_forecast_without_temperature(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-        mock_logger: MagicMock,
-    ) -> None:
-        """Test error when the selected max-temperature forecast lacks a usable high value."""
-
-        mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {}
-        mock_hass.states.get.return_value = mock_weather_state
-        forecast_list = [{"datetime": "2026-04-08T00:00:00+00:00", "native_templow": 18.0}]
-
-        with (
-            patch.object(
-                ha_interface,
-                "_get_forecast_list",
-                new=AsyncMock(return_value=forecast_list),
-            ),
-            patch.object(
-                ha_interface,
-                "_find_day_forecast",
-                side_effect=[("today", {"native_templow": 18.0})],
-            ),
-        ):
-            with pytest.raises(InvalidSensorReadingError, match="Forecast temperature unavailable"):
-                await ha_interface.get_daily_temperature_extrema(MOCK_WEATHER_ENTITY_ID)
-
-        mock_logger.warning.assert_any_call(
-            "Could not extract forecast maximum temperature from %s for %s. max=%s",
-            MOCK_WEATHER_ENTITY_ID,
-            "today",
-            None,
+        self._prepare(
+            mock_hass,
+            [self._entry(0, temperature=77.0, templow=59.0), self._entry(1, temperature=86.0, templow=68.0)],
+            UnitOfTemperature.FAHRENHEIT,
         )
 
-    async def test_get_daily_temperature_extrema_missing_min_day_forecast(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-        mock_logger: MagicMock,
+        bundle = await ha_interface.get_daily_forecast_bundle(MOCK_WEATHER_ENTITY_ID)
+
+        base_day = bundle.get_base_day(self.BASE_DATE)
+        assert base_day is not None
+        assert (base_day.temp_max, base_day.temp_min) == pytest.approx((25.0, 15.0))
+        (future_day,) = bundle.get_future_temperatures(self.BASE_DATE)
+        assert (future_day.temp_max, future_day.temp_min) == pytest.approx((30.0, 20.0))
+
+    async def test_accepts_partial_forecast_without_warnings(
+        self, ha_interface: HomeAssistantInterface, mock_hass: MagicMock, mock_logger: MagicMock
     ) -> None:
-        """Test fallback when no applicable daily minimum forecast can be selected."""
+        """Missing fields are for the caller to judge and must not flood the log."""
 
-        mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {}
-        mock_hass.states.get.return_value = mock_weather_state
-        forecast_list = [{"datetime": "2026-04-08T00:00:00+00:00", "native_temperature": 28.5}]
+        self._prepare(mock_hass, ["not a dict", {}, self._entry(1, condition="cloudy"), self._entry(2, temperature=24.0)])
 
-        with (
-            patch.object(
-                ha_interface,
-                "_get_forecast_list",
-                new=AsyncMock(return_value=forecast_list),
-            ),
-            patch.object(
-                ha_interface,
-                "_find_day_forecast",
-                side_effect=[("today", {"native_temperature": 28.5}), None],
-            ),
-        ):
-            result = await ha_interface.get_daily_temperature_extrema(MOCK_WEATHER_ENTITY_ID)
+        bundle = await ha_interface.get_daily_forecast_bundle(MOCK_WEATHER_ENTITY_ID)
 
-        assert result == (28.5, None)
-        mock_logger.warning.assert_any_call(
-            "Could not extract forecast minimum temperature from %s for %s. Continuing with daily max only.",
-            MOCK_WEATHER_ENTITY_ID,
-            "unknown",
-        )
+        tomorrow = self.BASE_DATE + timedelta(days=1)
+        day_after = self.BASE_DATE + timedelta(days=2)
+        assert bundle.get_base_day(self.BASE_DATE) is None
+        assert bundle.get_base_day(tomorrow) == DailyForecastRecord(tomorrow, None, None, "cloudy")
+        assert bundle.get_base_day(day_after) == DailyForecastRecord(day_after, 24.0, None, None)
+        mock_logger.warning.assert_not_called()
 
-    async def test_get_daily_temperature_extrema_selected_min_forecast_without_low(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-        mock_logger: MagicMock,
+    async def test_keeps_duplicate_dates_in_response_order(self, ha_interface: HomeAssistantInterface, mock_hass: MagicMock) -> None:
+        """The base day uses the first entry, future days use the first entry with a daily high."""
+
+        self._prepare(mock_hass, [self._entry(1, condition="sunny"), self._entry(1, temperature=28.0), self._entry(1, temperature=30.0)])
+
+        bundle = await ha_interface.get_daily_forecast_bundle(MOCK_WEATHER_ENTITY_ID)
+
+        tomorrow = self.BASE_DATE + timedelta(days=1)
+        assert bundle.get_base_day(tomorrow) == DailyForecastRecord(tomorrow, None, None, "sunny")
+        assert bundle.get_future_temperatures(self.BASE_DATE) == (DailyTemperatureForecast(tomorrow, 28.0, None),)
+
+    @pytest.mark.parametrize("invalid_temperature", [float("nan"), float("inf"), float("-inf"), True, False])
+    async def test_ignores_unusable_temperatures(
+        self, ha_interface: HomeAssistantInterface, mock_hass: MagicMock, invalid_temperature: Any
     ) -> None:
-        """Test fallback when a min forecast is selected but does not expose a usable low."""
+        """Booleans and non-finite numbers should be treated like missing temperatures."""
 
-        mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {}
-        mock_hass.states.get.return_value = mock_weather_state
-        forecast_list = [{"datetime": "2026-04-08T00:00:00+00:00", "native_temperature": 28.5}]
+        self._prepare(mock_hass, [self._entry(0, temperature=invalid_temperature, templow=invalid_temperature)])
 
-        with (
-            patch.object(
-                ha_interface,
-                "_get_forecast_list",
-                new=AsyncMock(return_value=forecast_list),
-            ),
-            patch.object(
-                ha_interface,
-                "_find_day_forecast",
-                side_effect=[
-                    ("today", {"native_temperature": 28.5}),
-                    ("tonight", {"native_temperature": 21.0}),
-                ],
-            ),
-        ):
-            result = await ha_interface.get_daily_temperature_extrema(MOCK_WEATHER_ENTITY_ID)
+        bundle = await ha_interface.get_daily_forecast_bundle(MOCK_WEATHER_ENTITY_ID)
 
-        assert result == (28.5, None)
-        mock_logger.warning.assert_any_call(
-            "Could not extract forecast minimum temperature from %s for %s. Continuing with daily max only.",
-            MOCK_WEATHER_ENTITY_ID,
-            "tonight",
-        )
+        assert bundle.get_base_day(self.BASE_DATE) == DailyForecastRecord(self.BASE_DATE, None, None, None)
+
+    @pytest.mark.parametrize("forecast", [[], [{}], [{"datetime": "invalid", "temperature": 25.0}], ["not a dict"]])
+    async def test_raises_without_dated_entries(
+        self, ha_interface: HomeAssistantInterface, mock_hass: MagicMock, mock_logger: MagicMock, forecast: list[Any]
+    ) -> None:
+        """A malformed forecast should count as a failed fetch so that callers keep their cached data."""
+
+        self._prepare(mock_hass, forecast)
+
+        with pytest.raises(InvalidSensorReadingError, match="Forecast unavailable"):
+            await ha_interface.get_daily_forecast_bundle(MOCK_WEATHER_ENTITY_ID)
+
+        assert mock_logger.warning.call_count == 1
+
+    async def test_raises_when_entity_missing(self, ha_interface: HomeAssistantInterface, mock_hass: MagicMock) -> None:
+        """The forecast should require a valid weather entity."""
+
+        mock_hass.states.get.return_value = None
+
+        with pytest.raises(WeatherEntityNotFoundError):
+            await ha_interface.get_daily_forecast_bundle(MOCK_WEATHER_ENTITY_ID)
 
 
 class TestGetMinTemperature:
@@ -1467,120 +1372,6 @@ class TestForecastConditionHelpers:
 
         with pytest.raises(InvalidSensorReadingError, match="Forecast condition unavailable"):
             await ha_interface.get_forecast_condition_for_date(MOCK_WEATHER_ENTITY_ID, target_date)
-
-    async def test_get_forecast_snapshot_for_date_uses_one_forecast_lookup(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-    ) -> None:
-        """Pre-close forecast snapshot should reuse one explicit-date forecast fetch."""
-
-        target_date = date(2026, 5, 24)
-        mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {ATTR_WEATHER_TEMPERATURE_UNIT: UnitOfTemperature.CELSIUS}
-        mock_hass.states.get.return_value = mock_weather_state
-        ha_interface._get_forecast_list = AsyncMock(
-            return_value=[
-                {
-                    "datetime": datetime(2026, 5, 24, 0, 0, tzinfo=timezone.utc).isoformat(),
-                    "native_temperature": 27.0,
-                    "native_templow": 16.0,
-                    "condition": "sunny",
-                },
-            ]
-        )
-
-        result = await ha_interface.get_forecast_snapshot_for_date(
-            MOCK_WEATHER_ENTITY_ID,
-            target_date,
-            log_context="next-morning pre-close forecast for 2026-05-24",
-        )
-
-        assert result == (27.0, 16.0, "sunny")
-        ha_interface._get_forecast_list.assert_awaited_once_with(
-            MOCK_WEATHER_ENTITY_ID,
-            log_context="next-morning pre-close forecast for 2026-05-24",
-        )
-
-    async def test_get_forecast_snapshot_for_date_raises_when_entity_missing(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-    ) -> None:
-        """Explicit-date forecast snapshot should require a valid weather entity."""
-
-        mock_hass.states.get.return_value = None
-
-        with pytest.raises(WeatherEntityNotFoundError):
-            await ha_interface.get_forecast_snapshot_for_date(MOCK_WEATHER_ENTITY_ID, date(2026, 5, 24))
-
-    async def test_get_forecast_snapshot_for_date_raises_when_forecast_is_unavailable(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-    ) -> None:
-        """Explicit-date forecast snapshot should fail when the forecast list cannot be fetched."""
-
-        target_date = date(2026, 5, 24)
-        mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {ATTR_WEATHER_TEMPERATURE_UNIT: UnitOfTemperature.CELSIUS}
-        mock_hass.states.get.return_value = mock_weather_state
-        ha_interface._get_forecast_list = AsyncMock(return_value=None)
-
-        with pytest.raises(InvalidSensorReadingError, match="Forecast unavailable"):
-            await ha_interface.get_forecast_snapshot_for_date(MOCK_WEATHER_ENTITY_ID, target_date)
-
-    async def test_get_forecast_snapshot_for_date_raises_when_matching_day_is_missing(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-    ) -> None:
-        """Explicit-date forecast snapshot should fail when no forecast entry matches the requested day."""
-
-        target_date = date(2026, 5, 24)
-        mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {ATTR_WEATHER_TEMPERATURE_UNIT: UnitOfTemperature.CELSIUS}
-        mock_hass.states.get.return_value = mock_weather_state
-        ha_interface._get_forecast_list = AsyncMock(return_value=[])
-
-        with pytest.raises(InvalidSensorReadingError, match="Forecast unavailable"):
-            await ha_interface.get_forecast_snapshot_for_date(MOCK_WEATHER_ENTITY_ID, target_date)
-
-    async def test_get_forecast_snapshot_for_date_logs_missing_temperature_fields(
-        self,
-        ha_interface: HomeAssistantInterface,
-        mock_hass: MagicMock,
-        mock_logger: MagicMock,
-    ) -> None:
-        """Explicit-date forecast snapshot should keep partial data and warn when temperatures are missing."""
-
-        target_date = date(2026, 5, 24)
-        mock_weather_state = MagicMock()
-        mock_weather_state.attributes = {ATTR_WEATHER_TEMPERATURE_UNIT: UnitOfTemperature.CELSIUS}
-        mock_hass.states.get.return_value = mock_weather_state
-        ha_interface._get_forecast_list = AsyncMock(
-            return_value=[
-                {
-                    "datetime": datetime(2026, 5, 24, 0, 0, tzinfo=timezone.utc).isoformat(),
-                    "condition": "sunny",
-                },
-            ]
-        )
-
-        result = await ha_interface.get_forecast_snapshot_for_date(MOCK_WEATHER_ENTITY_ID, target_date)
-
-        assert result == (None, None, "sunny")
-        mock_logger.warning.assert_any_call(
-            "Could not extract forecast maximum temperature from %s for %s. max=%s",
-            MOCK_WEATHER_ENTITY_ID,
-            target_date.isoformat(),
-            None,
-        )
-        mock_logger.warning.assert_any_call(
-            "Could not extract forecast minimum temperature from %s for %s. Continuing with daily max only.",
-            MOCK_WEATHER_ENTITY_ID,
-            target_date.isoformat(),
-        )
 
     async def test_get_forecast_list_logs_response_with_context(
         self,
