@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 
     from .coordinator import DataUpdateCoordinator
     from .cover_automation import CoverState
+    from .heat_protection_forecast import HeatProtectionTemperatureAssessment
 
 
 # Type safety: entry.runtime_data will be of type RuntimeData
@@ -35,14 +36,7 @@ class CoordinatorData:
         covers: Dictionary mapping cover entity IDs to their CoverState objects (required)
         sun_azimuth: Current sun azimuth angle in degrees (0° to 360°)
         sun_elevation: Current sun elevation angle in degrees (-90° to +90°)
-        temp_current_max: Current maximum temperature forecast in degrees Celsius
-        temp_current_min: Current minimum temperature forecast in degrees Celsius
-        temp_effective_max: Maximum temperature evaluated for heat protection (today blended with the forecast) in degrees Celsius
-        temp_effective_min: Minimum temperature evaluated for heat protection (today blended with the forecast) in degrees Celsius
-        temp_forecast_max: Weighted average of the next days' forecast maximum temperatures in degrees Celsius
-        temp_forecast_min: Weighted average of the next days' forecast minimum temperatures in degrees Celsius
-        heat_protection_forecast_weight_max: Weight of the forecast in temp_effective_max in percent (0 to 100)
-        heat_protection_forecast_weight_min: Weight of the forecast in temp_effective_min in percent (0 to 100)
+        temperature_assessment: The temperatures used in the current day's heat protection evaluation
         temp_hot: Whether the temperature is above threshold (hot day indicator)
         weather_sunny: Whether the weather condition is sunny or partly cloudy
     """
@@ -53,14 +47,7 @@ class CoordinatorData:
     # Optional fields - may be None depending on automation state
     sun_azimuth: float | None = None
     sun_elevation: float | None = None
-    temp_current_max: float | None = None
-    temp_current_min: float | None = None
-    temp_effective_max: float | None = None
-    temp_effective_min: float | None = None
-    temp_forecast_max: float | None = None
-    temp_forecast_min: float | None = None
-    heat_protection_forecast_weight_max: float | None = None
-    heat_protection_forecast_weight_min: float | None = None
+    temperature_assessment: HeatProtectionTemperatureAssessment | None = None
     temp_hot: bool | None = None
     weather_sunny: bool | None = None
 

@@ -333,32 +333,19 @@ class AutomationEngine:
         # Store sensor data and lock state in result
         result.sun_azimuth = sensor_data.sun_azimuth
         result.sun_elevation = sensor_data.sun_elevation
-        result.temp_current_max = sensor_data.temp_max
-        result.temp_current_min = sensor_data.temp_min
         result.temp_hot = sensor_data.temp_hot
         result.weather_sunny = sensor_data.weather_sunny
         assessment = sensor_data.temperature_assessment
-        if assessment is not None:
-            result.temp_effective_max = assessment.effective_max
-            result.temp_effective_min = assessment.effective_min
-            result.temp_forecast_max = assessment.forecast_max
-            result.temp_forecast_min = assessment.forecast_min
-            result.heat_protection_forecast_weight_max = assessment.applied_forecast_weight_max * const.FRACTION_TO_PERCENT
-            if assessment.applied_forecast_weight_min is not None:
-                result.heat_protection_forecast_weight_min = assessment.applied_forecast_weight_min * const.FRACTION_TO_PERCENT
+        result.temperature_assessment = assessment
 
         # Log sensor states
         sensor_states = {
             "sun_azimuth": result.sun_azimuth,
             "sun_elevation": result.sun_elevation,
-            "temp_current_max": result.temp_current_max,
-            "temp_current_min": result.temp_current_min,
-            "temp_effective_max": result.temp_effective_max,
-            "temp_effective_min": result.temp_effective_min,
-            "temp_forecast_max": result.temp_forecast_max,
-            "temp_forecast_min": result.temp_forecast_min,
-            "heat_protection_forecast_weight_max": result.heat_protection_forecast_weight_max,
-            "heat_protection_forecast_weight_min": result.heat_protection_forecast_weight_min,
+            "temp_current_max": sensor_data.temp_max,
+            "temp_current_min": sensor_data.temp_min,
+            "temp_effective_max": assessment.effective_max if assessment is not None else None,
+            "temp_effective_min": assessment.effective_min if assessment is not None else None,
             "temp_hot": result.temp_hot,
             "weather_sunny": result.weather_sunny,
         }
@@ -1016,7 +1003,7 @@ class AutomationEngine:
             "Forecast-aware temperatures for %s: influence=%s%%, effective_max=%s, effective_min=%s, forecast_max=%s, forecast_min=%s, "
             "applied_forecast_weight_max=%s, applied_forecast_weight_min=%s",
             context,
-            self.resolved.heat_protection_forecast_influence,
+            assessment.forecast_influence,
             assessment.effective_max,
             assessment.effective_min,
             assessment.forecast_max,

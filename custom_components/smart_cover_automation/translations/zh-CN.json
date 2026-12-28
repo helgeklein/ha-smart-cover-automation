@@ -316,29 +316,27 @@
             "sun_elevation": {
                 "name": "太阳高度角"
             },
-            "temp_current_max": {
-                "name": "温度：今日最高值"
+            "heat_protection_temperature_max": {
+                "name": "高温防护：最高温度",
+                "state_attributes": {
+                    "effective_temperature": { "name": "有效温度" },
+                    "today_temperature": { "name": "今天" },
+                    "tomorrow_temperature": { "name": "明天" },
+                    "day_2_temperature": { "name": "两天后" },
+                    "day_3_temperature": { "name": "三天后" },
+                    "temperature_unit": { "name": "温度单位" }
+                }
             },
-            "temp_current_min": {
-                "name": "温度：今日最低值"
-            },
-            "temp_effective_max": {
-                "name": "温度：有效最高值"
-            },
-            "temp_effective_min": {
-                "name": "温度：有效最低值"
-            },
-            "temp_forecast_max": {
-                "name": "温度：预报最高值（3 天）"
-            },
-            "temp_forecast_min": {
-                "name": "温度：预报最低值（3 天）"
-            },
-            "heat_protection_forecast_weight_max": {
-                "name": "高温防护：实际预报权重（最高温度）"
-            },
-            "heat_protection_forecast_weight_min": {
-                "name": "高温防护：实际预报权重（最低温度）"
+            "heat_protection_temperature_min": {
+                "name": "高温防护：最低温度",
+                "state_attributes": {
+                    "effective_temperature": { "name": "有效温度" },
+                    "today_temperature": { "name": "今天" },
+                    "tomorrow_temperature": { "name": "明天" },
+                    "day_2_temperature": { "name": "两天后" },
+                    "day_3_temperature": { "name": "三天后" },
+                    "temperature_unit": { "name": "温度单位" }
+                }
             }
         },
         "time": {

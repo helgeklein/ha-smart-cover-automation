@@ -72,6 +72,15 @@ REMOVED_ENTITY_UNIQUE_ID_KEYS: Final[tuple[str, ...]] = (
     "nighttime_block_opening",
     NUMBER_KEY_COVERS_MAX_CLOSURE,
     NUMBER_KEY_COVERS_MIN_CLOSURE,
+    "temp_current_max",
+    "temp_current_min",
+    # Forecast diagnostics briefly available on main before sensor consolidation.
+    "temp_effective_max",
+    "temp_effective_min",
+    "temp_forecast_max",
+    "temp_forecast_min",
+    "heat_protection_forecast_weight_max",
+    "heat_protection_forecast_weight_min",
 )
 
 

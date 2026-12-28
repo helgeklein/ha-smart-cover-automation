@@ -25,20 +25,18 @@ The integration comes with the following sensors that help you understand the in
 - **Evening closure: enabled?** When enabled, covers will be closed at a fixed time or a certain time after sunset.
 - **Evening closure: mode** Shows how the evening closure time is calculated (absolute, relative to sunset, externally controlled).
 - **Evening closure: time** Depending on evening closure mode, an absolute time or the delay before/after sunset at which to close covers in the evening.
-- **Heat protection: applied forecast weight (max)** and **(min):** How much the next three days currently count towards the effective maximum and minimum temperatures. At most 66.7%, as today always counts for at least one third. 0% if [forecast influence]({{ '/ui-configuration-entities/#forecast-influence' | relative_url }}) is 0% or no forecast is available for the next days.
+- **Heat protection: maximum temperature** and **minimum temperature:** Show `Effective / Today / Tomorrow / +2 days / +3 days`, for example `31.6 / 30.0 / 34.0 / 32.0 / 28.0 °C`. The first value is the effective temperature used for the threshold comparison, rounded for display. The other values are the individual daily highs or lows. A dash (`—`) marks a missing value. At [0% forecast influence]({{ '/ui-configuration-entities/#forecast-influence' | relative_url }}), the state shows only the effective temperature, for example `30.0 °C`. The forecast values are still available as attributes.
 - **Lock status**: Whether lock mode is enabled or disabled.
 - **Morning opening: mode** Shows how the morning opening time is calculated (absolute, relative to sunrise, externally controlled).
 - **Morning opening: time** Depending on morning opening mode, an absolute time or the delay before/after sunrise at which to open covers in the morning.
 - **Status:** whether the integration currently reports a problem.
 - **Sun azimuth:** Current sun azimuth (angle from north).
 - **Sun elevation:** Current sun elevation (angle above the horizon).
-- **Temperature: effective maximum** and **effective minimum:** The temperatures that are compared with the heat protection thresholds: today's values combined with the forecast for the next three days. Identical to today's values if forecast influence is 0%.
-- **Temperature: forecast maximum (3 days)** and **forecast minimum (3 days):** Weighted average of the next three days' maximum and minimum temperatures, not including today. Nearer days count more.
-- **Temperature: today's maximum:** Maximum (expected) temperature of the current day. Derived from the configured weather forecast sensor.
-- **Temperature: today's minimum:** Minimum (expected) temperature of the current day. Derived from the configured weather forecast sensor.
 - **Time range: disabled:** Start and end of a configured time interval during which the automation is disabled. `Off` if this is not configured.
 - **Weather: hot?** Do the effective maximum and minimum temperatures reach the configured thresholds? If external control is enabled, this shows the state of the external control switch instead.
 - **Weather: sunny?** Is the day expected to be at least partly sunny? Derived from the configured weather forecast sensor.
+
+On narrow screens, open the sensor's details to see the full summary. You can inspect the individual numeric attributes in **Developer tools** → **States**. Use the unrounded `effective_temperature` attribute for custom threshold comparisons. To follow the integration's hot-weather decision, use **Weather: hot?** instead. If you used the old **Temperature: today's maximum** or **today's minimum** sensor, use the `today_temperature` attribute of the corresponding new sensor instead.
 
 ## Debugging
 

@@ -316,29 +316,27 @@
             "sun_elevation": {
                 "name": "Solhöjd"
             },
-            "temp_current_max": {
-                "name": "Temperatur: dagens högsta"
+            "heat_protection_temperature_max": {
+                "name": "Värmeskydd: högsta temperatur",
+                "state_attributes": {
+                    "effective_temperature": { "name": "Effektiv" },
+                    "today_temperature": { "name": "I dag" },
+                    "tomorrow_temperature": { "name": "I morgon" },
+                    "day_2_temperature": { "name": "Om 2 dagar" },
+                    "day_3_temperature": { "name": "Om 3 dagar" },
+                    "temperature_unit": { "name": "Temperaturenhet" }
+                }
             },
-            "temp_current_min": {
-                "name": "Temperatur: dagens lägsta"
-            },
-            "temp_effective_max": {
-                "name": "Temperatur: effektiv högsta"
-            },
-            "temp_effective_min": {
-                "name": "Temperatur: effektiv lägsta"
-            },
-            "temp_forecast_max": {
-                "name": "Temperatur: prognostiserad högsta (3 dagar)"
-            },
-            "temp_forecast_min": {
-                "name": "Temperatur: prognostiserad lägsta (3 dagar)"
-            },
-            "heat_protection_forecast_weight_max": {
-                "name": "Värmeskydd: tillämpad prognosvikt (max)"
-            },
-            "heat_protection_forecast_weight_min": {
-                "name": "Värmeskydd: tillämpad prognosvikt (min)"
+            "heat_protection_temperature_min": {
+                "name": "Värmeskydd: lägsta temperatur",
+                "state_attributes": {
+                    "effective_temperature": { "name": "Effektiv" },
+                    "today_temperature": { "name": "I dag" },
+                    "tomorrow_temperature": { "name": "I morgon" },
+                    "day_2_temperature": { "name": "Om 2 dagar" },
+                    "day_3_temperature": { "name": "Om 3 dagar" },
+                    "temperature_unit": { "name": "Temperaturenhet" }
+                }
             }
         },
         "time": {

@@ -90,11 +90,15 @@ class DailyForecastBundle:
 class HeatProtectionTemperatureAssessment:
     """Result of the heat-protection temperature evaluation.
 
-    Temperatures are in °C. The applied forecast weights are fractions (0.0..1.0).
+    Temperatures are in °C. Future temperatures are ordered by day, starting at
+    tomorrow, with None for missing values. Applied weights are fractions (0.0..1.0).
     """
 
+    forecast_influence: float
     today_max: float
     today_min: float | None
+    future_highs: tuple[float | None, ...]
+    future_lows: tuple[float | None, ...]
     forecast_max: float | None
     forecast_min: float | None
     effective_max: float
@@ -210,9 +214,13 @@ def evaluate_heat_protection_temperature(
         forecast_min, applied_weight_min, effective_min = _blend_temperature_series(today_min, future_lows, forecast_influence)
         meets_daily_min_threshold = _meets_temperature_threshold(effective_min, daily_min_threshold)
 
+    future_offsets = range(1, HEAT_PROTECTION_FORECAST_HORIZON_DAYS + 1)
     return HeatProtectionTemperatureAssessment(
+        forecast_influence=forecast_influence,
         today_max=today_max,
         today_min=today_min,
+        future_highs=tuple(future_highs.get(offset) for offset in future_offsets),
+        future_lows=tuple(future_lows.get(offset) for offset in future_offsets),
         forecast_max=forecast_max,
         forecast_min=forecast_min,
         effective_max=effective_max,

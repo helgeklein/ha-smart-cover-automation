@@ -301,18 +301,8 @@ TIME_KEY_AUTOMATION_DISABLED_TIME_RANGE_EXTERNAL_END: Final[str] = (
 )
 SENSOR_KEY_SUN_AZIMUTH: Final[str] = "sun_azimuth"  # Key for the sun azimuth sensor entity
 SENSOR_KEY_SUN_ELEVATION: Final[str] = "sun_elevation"  # Key for the sun sun_elevation sensor entity
-SENSOR_KEY_TEMP_CURRENT_MAX: Final[str] = "temp_current_max"  # Key for the current maximum temperature sensor entity
-SENSOR_KEY_TEMP_CURRENT_MIN: Final[str] = "temp_current_min"  # Key for the current minimum temperature sensor entity
-SENSOR_KEY_TEMP_EFFECTIVE_MAX: Final[str] = "temp_effective_max"  # Key for the effective maximum temperature sensor entity
-SENSOR_KEY_TEMP_EFFECTIVE_MIN: Final[str] = "temp_effective_min"  # Key for the effective minimum temperature sensor entity
-SENSOR_KEY_TEMP_FORECAST_MAX: Final[str] = "temp_forecast_max"  # Key for the forecast maximum temperature sensor entity
-SENSOR_KEY_TEMP_FORECAST_MIN: Final[str] = "temp_forecast_min"  # Key for the forecast minimum temperature sensor entity
-SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MAX: Final[str] = (
-    "heat_protection_forecast_weight_max"  # Key for the sensor entity with the forecast weight applied to the maximum temperature
-)
-SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MIN: Final[str] = (
-    "heat_protection_forecast_weight_min"  # Key for the sensor entity with the forecast weight applied to the minimum temperature
-)
+SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX: Final = "heat_protection_temperature_max"
+SENSOR_KEY_HEAT_PROTECTION_TEMP_MIN: Final = "heat_protection_temperature_min"
 SENSOR_KEY_LOCK_MODE: Final[str] = "lock_mode"  # Key for the lock mode sensor entity
 SELECT_KEY_LOCK_MODE: Final[str] = "lock_mode"  # Key for the lock mode select entity
 SELECT_KEY_AUTOMATIC_REOPENING_MODE: Final[str] = "automatic_reopening_mode"  # Key for the automatic reopening mode select entity
@@ -391,7 +381,6 @@ DEFAULT_HEAT_PROTECTION_FORECAST_INFLUENCE: Final[int] = 0  # By default, only t
 HEAT_PROTECTION_FORECAST_DAY_WEIGHTS: Final[tuple[float, float, float]] = (3.0, 2.0, 1.0)
 HEAT_PROTECTION_FORECAST_MAX_SHARE: Final[float] = 2.0 / 3.0  # Total forecast weight at maximum influence (3:3:2:1 across all days)
 HEAT_PROTECTION_TEMPERATURE_TOLERANCE: Final[float] = 1e-9  # Absorbs floating-point rounding noise in threshold comparisons (°C)
-FRACTION_TO_PERCENT: Final[float] = 100.0  # Conversion factor from fractions (0..1) to percentages
 
 MAX_COVER_MOVEMENT_STAGGER_DELAY_SECONDS: Final[int] = 3600
 SUNSET_CLOSING_WINDOW_MINUTES: Final[int] = 10  # Duration of the evening closure window
