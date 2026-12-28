@@ -521,14 +521,13 @@ class TestRuntimeBehavior:
         assert data is not None
         assert data.sun_azimuth is not None, "sun_azimuth should be populated"
         assert data.sun_elevation is not None, "sun_elevation should be populated"
-        assert data.temp_current_max is not None, "temp_current_max should be populated"
-        assert data.temp_current_min is not None, "temp_current_min should be populated"
+        assert data.temperature_assessment is not None
         assert data.temp_hot is not None, "temp_hot should be populated"
         assert data.weather_sunny is not None, "weather_sunny should be populated"
 
         # Validate actual values match what we injected
-        assert data.temp_current_max == pytest.approx(HOT_TEMP, abs=0.1)
-        assert data.temp_current_min == pytest.approx(COLD_TEMP, abs=0.1)
+        assert data.temperature_assessment.today_max == pytest.approx(HOT_TEMP, abs=0.1)
+        assert data.temperature_assessment.today_min == pytest.approx(COLD_TEMP, abs=0.1)
         assert data.temp_hot is True
         assert data.weather_sunny is True
 
@@ -941,6 +940,8 @@ class TestRuntimeBehavior:
 
         scheduled = pending[TEST_COVER_2]
         scheduled.task.cancel()
+        assessment = coordinator.data.temperature_assessment
+        assert assessment is not None
         with patch("custom_components.smart_cover_automation.automation_engine.asyncio.sleep", side_effect=_immediate_sleep):
             await coordinator._automation_engine._run_pending_cover_execution(
                 TEST_COVER_2,
@@ -958,8 +959,8 @@ class TestRuntimeBehavior:
                     sensor_data=SensorData(
                         sun_azimuth=coordinator.data.sun_azimuth or SUN_DIRECT_AZIMUTH,
                         sun_elevation=coordinator.data.sun_elevation or SUN_HIGH_ELEVATION,
-                        temp_max=coordinator.data.temp_current_max,
-                        temp_min=coordinator.data.temp_current_min,
+                        temp_max=assessment.today_max,
+                        temp_min=assessment.today_min,
                         temp_hot=coordinator.data.temp_hot,
                         weather_condition="sunny",
                         weather_sunny=coordinator.data.weather_sunny,
@@ -1025,7 +1026,8 @@ class TestRuntimeBehavior:
 
         # After the update, the coordinator should see the new hot temperature
         assert coordinator.data.temp_hot is True, f"After temp change, temp_hot should be True, got {coordinator.data.temp_hot}"
-        assert coordinator.data.temp_current_max == pytest.approx(HOT_TEMP, abs=0.1)
+        assert coordinator.data.temperature_assessment is not None
+        assert coordinator.data.temperature_assessment.today_max == pytest.approx(HOT_TEMP, abs=0.1)
 
     # ------------------------------------------------------------------
     # 1.13 Small recent automation drift is not treated as manual override

@@ -190,7 +190,7 @@ The integration uses both the daily minimum and maximum temperatures to determin
 - **Heat protection: min. daily high temperature**
 - **Heat protection: min. daily low temperature**
 
-The weather is considered to be hot if both temperatures reach their thresholds. By default, only today's temperatures count. To include the coming days, see [forecast influence](#forecast-influence).
+The weather is considered to be hot if both temperatures reach their thresholds. If today's low is unavailable, only the high is checked. By default, only today's temperatures count. To include the coming days, see [forecast influence](#forecast-influence).
 
 ### Forecast Influence
 
@@ -211,7 +211,7 @@ Examples with a high temperature threshold of 24° C (the low temperature thresh
 | 26° C | 20, 18, 18° C | 26.0° C: hot | 23.7° C: not hot |
 | 22° C | 28, 30, 30° C | 22.0° C: not hot | 24.3° C: hot |
 
-**Finding the right value:** Start with 50% and watch the [effective temperature sensors]({{ '/troubleshooting/#sensors--related-entities' | relative_url }}) for a few days. The forecast sensors show values even at 0%, so you can look at them before changing the setting.
+**Finding the right value:** Start with 50% and watch the [maximum and minimum temperature sensors]({{ '/troubleshooting/#sensors--related-entities' | relative_url }}) for a few days. At 0%, each sensor shows only today's value. Above 0%, it shows the effective value followed by today's temperature and the next three days.
 
 **Notes:**
 

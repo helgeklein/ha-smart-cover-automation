@@ -316,29 +316,27 @@
             "sun_elevation": {
                 "name": "Élévation solaire"
             },
-            "temp_current_max": {
-                "name": "Température : maximum du jour"
+            "heat_protection_temperature_max": {
+                "name": "Protection contre la chaleur : température maximale",
+                "state_attributes": {
+                    "effective_temperature": { "name": "Effective" },
+                    "today_temperature": { "name": "Aujourd'hui" },
+                    "tomorrow_temperature": { "name": "Demain" },
+                    "day_2_temperature": { "name": "Dans 2 jours" },
+                    "day_3_temperature": { "name": "Dans 3 jours" },
+                    "temperature_unit": { "name": "Unité de température" }
+                }
             },
-            "temp_current_min": {
-                "name": "Température : minimum du jour"
-            },
-            "temp_effective_max": {
-                "name": "Température : maximum effectif"
-            },
-            "temp_effective_min": {
-                "name": "Température : minimum effectif"
-            },
-            "temp_forecast_max": {
-                "name": "Température : maximum prévu (3 jours)"
-            },
-            "temp_forecast_min": {
-                "name": "Température : minimum prévu (3 jours)"
-            },
-            "heat_protection_forecast_weight_max": {
-                "name": "Protection contre la chaleur : poids appliqué des prévisions (max.)"
-            },
-            "heat_protection_forecast_weight_min": {
-                "name": "Protection contre la chaleur : poids appliqué des prévisions (min.)"
+            "heat_protection_temperature_min": {
+                "name": "Protection contre la chaleur : température minimale",
+                "state_attributes": {
+                    "effective_temperature": { "name": "Effective" },
+                    "today_temperature": { "name": "Aujourd'hui" },
+                    "tomorrow_temperature": { "name": "Demain" },
+                    "day_2_temperature": { "name": "Dans 2 jours" },
+                    "day_3_temperature": { "name": "Dans 3 jours" },
+                    "temperature_unit": { "name": "Unité de température" }
+                }
             }
         },
         "time": {

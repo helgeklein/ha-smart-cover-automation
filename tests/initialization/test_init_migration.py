@@ -19,6 +19,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.components.cover import CoverEntityFeature
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.smart_cover_automation import (
     _async_migrate_temperature_threshold_keys,
@@ -1040,6 +1043,29 @@ class TestAsyncRemoveStaleRegistryEntities:
             await _async_remove_stale_registry_entities(mock_hass, mock_entry)
 
         mock_registry.async_remove.assert_called_once_with(stale_entity.entity_id)
+
+    async def test_cleanup_removes_today_temperature_sensors_only_for_current_entry(self, hass: HomeAssistant) -> None:
+        """Remove the released daily temperature sensors without touching other instances."""
+        entry = MockConfigEntry(domain=const.DOMAIN)
+        other_entry = MockConfigEntry(domain=const.DOMAIN)
+        entry.add_to_hass(hass)
+        other_entry.add_to_hass(hass)
+        registry = er.async_get(hass)
+
+        def register_sensor(config_entry: MockConfigEntry, key: str) -> str:
+            return registry.async_get_or_create(
+                "sensor", const.DOMAIN, f"{config_entry.entry_id}_{key}", config_entry=config_entry
+            ).entity_id
+
+        old_keys = ("temp_current_max", "temp_current_min")
+        stale_ids = [register_sensor(entry, key) for key in old_keys]
+        other_ids = [register_sensor(other_entry, key) for key in old_keys]
+        active_id = register_sensor(entry, const.SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX)
+
+        await _async_remove_stale_registry_entities(hass, entry)
+
+        assert all(registry.async_get(entity_id) is None for entity_id in stale_ids)
+        assert all(registry.async_get(entity_id) is not None for entity_id in (*other_ids, active_id))
 
     #
     # test_stale_external_tilt_entity_and_value_are_deleted

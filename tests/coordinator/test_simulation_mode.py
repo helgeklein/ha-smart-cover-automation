@@ -97,7 +97,8 @@ class TestSimulationMode(TestDataUpdateCoordinatorBase):
         # But verify that the coordinator still processed the automation logic
         result = simulation_coordinator.data
         assert result is not None
-        assert result.temp_current_max == float(TEST_HOT_TEMP)
+        assert result.temperature_assessment is not None
+        assert result.temperature_assessment.today_max == float(TEST_HOT_TEMP)
 
         # The automation should have calculated a desired position even in simulation mode
         cover_data = result.covers[MOCK_COVER_ENTITY_ID]

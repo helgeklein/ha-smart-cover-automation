@@ -345,8 +345,7 @@ class TestIntegrationScenarios:
         cover_data = coordinator.data.covers[MOCK_COVER_ENTITY_ID]
         assert cover_data.pos_current == TEST_COVER_OPEN
         assert cover_data.pos_target_desired == TEST_COVER_OPEN
-        assert coordinator.data.temp_current_max is None
-        assert coordinator.data.temp_current_min is None
+        assert coordinator.data.temperature_assessment is None
         assert coordinator.data.temp_hot is None
         assert coordinator.data.weather_sunny is None
         assert "Weather forecast unavailable" in caplog.text

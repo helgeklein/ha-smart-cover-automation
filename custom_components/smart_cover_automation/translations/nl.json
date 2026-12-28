@@ -316,29 +316,27 @@
             "sun_elevation": {
                 "name": "Zonhoogte"
             },
-            "temp_current_max": {
-                "name": "Temperatuur: maximum van vandaag"
+            "heat_protection_temperature_max": {
+                "name": "Hittebescherming: maximumtemperatuur",
+                "state_attributes": {
+                    "effective_temperature": { "name": "Effectief" },
+                    "today_temperature": { "name": "Vandaag" },
+                    "tomorrow_temperature": { "name": "Morgen" },
+                    "day_2_temperature": { "name": "Over 2 dagen" },
+                    "day_3_temperature": { "name": "Over 3 dagen" },
+                    "temperature_unit": { "name": "Temperatuureenheid" }
+                }
             },
-            "temp_current_min": {
-                "name": "Temperatuur: minimum van vandaag"
-            },
-            "temp_effective_max": {
-                "name": "Temperatuur: effectief maximum"
-            },
-            "temp_effective_min": {
-                "name": "Temperatuur: effectief minimum"
-            },
-            "temp_forecast_max": {
-                "name": "Temperatuur: voorspeld maximum (3 dagen)"
-            },
-            "temp_forecast_min": {
-                "name": "Temperatuur: voorspeld minimum (3 dagen)"
-            },
-            "heat_protection_forecast_weight_max": {
-                "name": "Hittebescherming: toegepast gewicht van de voorspelling (max.)"
-            },
-            "heat_protection_forecast_weight_min": {
-                "name": "Hittebescherming: toegepast gewicht van de voorspelling (min.)"
+            "heat_protection_temperature_min": {
+                "name": "Hittebescherming: minimumtemperatuur",
+                "state_attributes": {
+                    "effective_temperature": { "name": "Effectief" },
+                    "today_temperature": { "name": "Vandaag" },
+                    "tomorrow_temperature": { "name": "Morgen" },
+                    "day_2_temperature": { "name": "Over 2 dagen" },
+                    "day_3_temperature": { "name": "Over 3 dagen" },
+                    "temperature_unit": { "name": "Temperatuureenheid" }
+                }
             }
         },
         "time": {

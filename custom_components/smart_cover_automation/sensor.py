@@ -9,31 +9,25 @@ The sensors that appear in Home Assistant are:
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTemperature
+from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
+from homeassistant.const import EntityCategory, UnitOfTemperature
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .config import resolve_effective_blocked_time_range_bounds
 from .const import (
+    HEAT_PROTECTION_FORECAST_INFLUENCE_MIN,
     SENSOR_KEY_AUTOMATION_DISABLED_TIME_RANGE,
     SENSOR_KEY_EVENING_CLOSURE_MODE,
     SENSOR_KEY_EVENING_CLOSURE_TIME,
-    SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MAX,
-    SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MIN,
+    SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX,
+    SENSOR_KEY_HEAT_PROTECTION_TEMP_MIN,
     SENSOR_KEY_MORNING_OPENING_MODE,
     SENSOR_KEY_MORNING_OPENING_TIME,
     SENSOR_KEY_SUN_AZIMUTH,
     SENSOR_KEY_SUN_ELEVATION,
-    SENSOR_KEY_TEMP_CURRENT_MAX,
-    SENSOR_KEY_TEMP_CURRENT_MIN,
-    SENSOR_KEY_TEMP_EFFECTIVE_MAX,
-    SENSOR_KEY_TEMP_EFFECTIVE_MIN,
-    SENSOR_KEY_TEMP_FORECAST_MAX,
-    SENSOR_KEY_TEMP_FORECAST_MIN,
     TIME_KEY_EVENING_CLOSURE_EXTERNAL_TIME,
     TIME_KEY_MORNING_OPENING_EXTERNAL_TIME,
     EveningClosureMode,
@@ -46,7 +40,15 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import DataUpdateCoordinator
-    from .data import CoordinatorData, IntegrationConfigEntry
+    from .data import IntegrationConfigEntry
+    from .heat_protection_forecast import HeatProtectionTemperatureAssessment
+
+_ATTR_EFFECTIVE_TEMPERATURE: Final = "effective_temperature"
+_ATTR_TODAY_TEMPERATURE: Final = "today_temperature"
+_ATTR_FUTURE_TEMPERATURES: Final = ("tomorrow_temperature", "day_2_temperature", "day_3_temperature")
+_ATTR_TEMPERATURE_UNIT: Final = "temperature_unit"
+_TEMPERATURE_DISPLAY_PRECISION: Final = 1
+_MISSING_TEMPERATURE: Final = "\N{EM DASH}"
 
 
 #
@@ -78,9 +80,8 @@ async def async_setup_entry(
         MorningOpeningModeSensor(coordinator),
         SunAzimuthSensor(coordinator),
         SunElevationSensor(coordinator),
-        TempCurrentMaxSensor(coordinator),
-        TempCurrentMinSensor(coordinator),
-        *[HeatProtectionForecastSensor(coordinator, description) for description in HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS],
+        HeatProtectionTemperatureSensor(coordinator, maximum=True),
+        HeatProtectionTemperatureSensor(coordinator, maximum=False),
     ]
 
     async_add_entities(entities)
@@ -432,164 +433,74 @@ class SunElevationSensor(IntegrationSensor):
 
 
 #
-# TempCurrentMaxSensor
+# HeatProtectionTemperatureSensor
 #
-class TempCurrentMaxSensor(IntegrationSensor):
-    """Sensor that reports the current maximum temperature."""
+class HeatProtectionTemperatureSensor(IntegrationSensor):
+    """Show the effective high or low and the daily temperatures behind it."""
 
-    def __init__(self, coordinator: DataUpdateCoordinator) -> None:
-        """Initialize the sensor.
-
-        Args:
-            coordinator: Provides the data for this sensor
-        """
-        entity_description = SensorEntityDescription(
-            key=SENSOR_KEY_TEMP_CURRENT_MAX,
-            translation_key=SENSOR_KEY_TEMP_CURRENT_MAX,
-            entity_category=EntityCategory.DIAGNOSTIC,
-            device_class=SensorDeviceClass.TEMPERATURE,
-            # We're not setting state_class (SensorStateClass) to avoid cluttering long-term statistics
-            icon="mdi:thermometer-chevron-up",
-            native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+    def __init__(self, coordinator: DataUpdateCoordinator, *, maximum: bool) -> None:
+        """Initialize a text sensor for daily highs or daily lows."""
+        key = SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX if maximum else SENSOR_KEY_HEAT_PROTECTION_TEMP_MIN
+        # Numeric temperature metadata would make Home Assistant reject the composite state.
+        super().__init__(
+            coordinator,
+            SensorEntityDescription(
+                key=key,
+                translation_key=key,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                icon="mdi:thermometer-chevron-up" if maximum else "mdi:thermometer-chevron-down",
+            ),
         )
-        super().__init__(coordinator, entity_description)
+        self._maximum = maximum
 
     @property
-    def native_value(self) -> float | None:  # pyright: ignore
-        """Return the current maximum temperature.
+    def _assessment(self) -> HeatProtectionTemperatureAssessment | None:
+        data = self.coordinator.data
+        return data.temperature_assessment if data is not None else None
 
-        Returns:
-            Float representing the current maximum temperature in degrees Celsius,
-            or None if that is unavailable.
-        """
-        if self.coordinator.data:
-            return self.coordinator.data.temp_current_max
+    def _temperatures(self, assessment: HeatProtectionTemperatureAssessment, unit: UnitOfTemperature) -> dict[str, float | None]:
+        """Return unrounded temperatures in display order, in the configured unit."""
+        effective: float | None
+        today: float | None
+        if self._maximum:
+            effective, today, future = assessment.effective_max, assessment.today_max, assessment.future_highs
         else:
+            effective, today, future = assessment.effective_min, assessment.today_min, assessment.future_lows
+
+        readings: dict[str, float | None] = {_ATTR_EFFECTIVE_TEMPERATURE: effective, _ATTR_TODAY_TEMPERATURE: today}
+        if assessment.forecast_influence > HEAT_PROTECTION_FORECAST_INFLUENCE_MIN:
+            readings.update(zip(_ATTR_FUTURE_TEMPERATURES, future, strict=True))
+        return {
+            key: TemperatureConverter.convert(value, UnitOfTemperature.CELSIUS, unit) if value is not None else None
+            for key, value in readings.items()
+        }
+
+    @property
+    def native_value(self) -> str | None:
+        """Show the effective temperature alone or followed by the daily values."""
+        if (assessment := self._assessment) is None:
             return None
 
-
-#
-# TempCurrentMinSensor
-#
-class TempCurrentMinSensor(IntegrationSensor):
-    """Sensor that reports the current minimum temperature."""
-
-    def __init__(self, coordinator: DataUpdateCoordinator) -> None:
-        """Initialize the sensor.
-
-        Args:
-            coordinator: Provides the data for this sensor
-        """
-        entity_description = SensorEntityDescription(
-            key=SENSOR_KEY_TEMP_CURRENT_MIN,
-            translation_key=SENSOR_KEY_TEMP_CURRENT_MIN,
-            entity_category=EntityCategory.DIAGNOSTIC,
-            device_class=SensorDeviceClass.TEMPERATURE,
-            icon="mdi:thermometer-chevron-down",
-            native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        unit = self.hass.config.units.temperature_unit
+        readings = self._temperatures(assessment, unit)
+        values = (
+            tuple(readings.values())
+            if assessment.forecast_influence > HEAT_PROTECTION_FORECAST_INFLUENCE_MIN
+            else (readings[_ATTR_EFFECTIVE_TEMPERATURE],)
         )
-        super().__init__(coordinator, entity_description)
-
-    @property
-    def native_value(self) -> float | None:  # pyright: ignore
-        """Return the current minimum temperature.
-
-        Returns:
-            Float representing the current minimum temperature in degrees Celsius,
-            or None if that is unavailable.
-        """
-        if self.coordinator.data:
-            return self.coordinator.data.temp_current_min
-        else:
+        if all(value is None for value in values):
             return None
 
-
-#
-# HeatProtectionForecastSensorDescription
-#
-@dataclass(frozen=True, kw_only=True)
-class HeatProtectionForecastSensorDescription(SensorEntityDescription):
-    """Describes a diagnostic sensor of the forecast-aware heat protection evaluation."""
-
-    value_fn: Callable[[CoordinatorData], float | None]
-
-
-# We're not setting state_class (SensorStateClass) to avoid cluttering long-term statistics
-HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS: tuple[HeatProtectionForecastSensorDescription, ...] = (
-    HeatProtectionForecastSensorDescription(
-        key=SENSOR_KEY_TEMP_EFFECTIVE_MAX,
-        translation_key=SENSOR_KEY_TEMP_EFFECTIVE_MAX,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        device_class=SensorDeviceClass.TEMPERATURE,
-        icon="mdi:thermometer-chevron-up",
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        suggested_display_precision=1,
-        value_fn=lambda data: data.temp_effective_max,
-    ),
-    HeatProtectionForecastSensorDescription(
-        key=SENSOR_KEY_TEMP_EFFECTIVE_MIN,
-        translation_key=SENSOR_KEY_TEMP_EFFECTIVE_MIN,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        device_class=SensorDeviceClass.TEMPERATURE,
-        icon="mdi:thermometer-chevron-down",
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        suggested_display_precision=1,
-        value_fn=lambda data: data.temp_effective_min,
-    ),
-    HeatProtectionForecastSensorDescription(
-        key=SENSOR_KEY_TEMP_FORECAST_MAX,
-        translation_key=SENSOR_KEY_TEMP_FORECAST_MAX,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        device_class=SensorDeviceClass.TEMPERATURE,
-        icon="mdi:thermometer-chevron-up",
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        suggested_display_precision=1,
-        value_fn=lambda data: data.temp_forecast_max,
-    ),
-    HeatProtectionForecastSensorDescription(
-        key=SENSOR_KEY_TEMP_FORECAST_MIN,
-        translation_key=SENSOR_KEY_TEMP_FORECAST_MIN,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        device_class=SensorDeviceClass.TEMPERATURE,
-        icon="mdi:thermometer-chevron-down",
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        suggested_display_precision=1,
-        value_fn=lambda data: data.temp_forecast_min,
-    ),
-    HeatProtectionForecastSensorDescription(
-        key=SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MAX,
-        translation_key=SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MAX,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:scale-balance",
-        native_unit_of_measurement=PERCENTAGE,
-        suggested_display_precision=1,
-        value_fn=lambda data: data.heat_protection_forecast_weight_max,
-    ),
-    HeatProtectionForecastSensorDescription(
-        key=SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MIN,
-        translation_key=SENSOR_KEY_HEAT_PROTECTION_FORECAST_WEIGHT_MIN,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:scale-balance",
-        native_unit_of_measurement=PERCENTAGE,
-        suggested_display_precision=1,
-        value_fn=lambda data: data.heat_protection_forecast_weight_min,
-    ),
-)
-
-
-#
-# HeatProtectionForecastSensor
-#
-class HeatProtectionForecastSensor(IntegrationSensor):
-    """Sensor that reports one value of the forecast-aware heat protection evaluation."""
-
-    entity_description: HeatProtectionForecastSensorDescription
+        summary = " / ".join(
+            f"{value:.{_TEMPERATURE_DISPLAY_PRECISION}f}" if value is not None else _MISSING_TEMPERATURE for value in values
+        )
+        return f"{summary} {unit}"
 
     @property
-    def native_value(self) -> float | None:  # pyright: ignore
-        """Return the described value, or None if it is unavailable."""
-
-        if self.coordinator.data:
-            return self.entity_description.value_fn(self.coordinator.data)
-        else:
+    def extra_state_attributes(self) -> dict[str, float | str | None] | None:
+        """Expose the labeled numeric values for inspection and automations."""
+        if (assessment := self._assessment) is None:
             return None
+
+        unit = self.hass.config.units.temperature_unit
+        return {**self._temperatures(assessment, unit), _ATTR_TEMPERATURE_UNIT: unit}

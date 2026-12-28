@@ -1360,11 +1360,13 @@ class TestForecastInfluence:
             with patch("homeassistant.util.dt.now", return_value=self.DAY_1):
                 result = await create_engine().run({"cover.test": MagicMock()})
 
-        assert result.temp_effective_max == pytest.approx(23.0)
-        assert result.heat_protection_forecast_weight_max == pytest.approx(50.0)
-        assert result.temp_forecast_min == 14.0
-        assert result.temp_effective_min is None
-        assert result.heat_protection_forecast_weight_min is None
+        assessment = result.temperature_assessment
+        assert assessment is not None
+        assert assessment.effective_max == pytest.approx(23.0)
+        assert assessment.applied_forecast_weight_max == pytest.approx(0.5)
+        assert assessment.forecast_min == 14.0
+        assert assessment.effective_min is None
+        assert assessment.applied_forecast_weight_min is None
 
     async def test_pre_close_without_target_day_low_uses_high_only(self, create_engine, mock_logger):
         """A missing low on the next morning should be logged but not prevent pre-close."""
@@ -1393,11 +1395,13 @@ class TestForecastInfluence:
                 result = await engine.run({"cover.test": MagicMock()})
 
         assert result.temp_hot is True
-        assert (result.temp_current_max, result.temp_current_min) == (26.0, 18.0)
-        assert (result.temp_forecast_max, result.temp_forecast_min) == (20.0, 14.0)
-        assert (result.temp_effective_max, result.temp_effective_min) == pytest.approx((22.0, 16.0))
-        assert result.heat_protection_forecast_weight_max == pytest.approx(200 / 3)
-        assert result.heat_protection_forecast_weight_min == pytest.approx(50.0)
+        assessment = result.temperature_assessment
+        assert assessment is not None
+        assert (assessment.today_max, assessment.today_min) == (26.0, 18.0)
+        assert (assessment.forecast_max, assessment.forecast_min) == (20.0, 14.0)
+        assert (assessment.effective_max, assessment.effective_min) == pytest.approx((22.0, 16.0))
+        assert assessment.applied_forecast_weight_max == pytest.approx(2 / 3)
+        assert assessment.applied_forecast_weight_min == pytest.approx(0.5)
         info_logs = " ".join(str(log_call.args[0]) for log_call in mock_logger.info.call_args_list)
         assert "'temp_effective_max': " in info_logs
         assert "'heat_protection_forecast_influence': 100" in info_logs
@@ -2152,7 +2156,8 @@ class TestRunMethod:
         # Verify sensor data in result
         assert result.sun_azimuth == 180.0
         assert result.sun_elevation == 45.0
-        assert result.temp_current_max == 25.0
+        assert result.temperature_assessment is not None
+        assert result.temperature_assessment.today_max == 25.0
         assert result.temp_hot is not None
         assert result.weather_sunny is not None
 

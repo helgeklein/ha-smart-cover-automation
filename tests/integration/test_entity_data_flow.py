@@ -11,16 +11,20 @@ See developer_docs/test-relevance-improvement-plan.md, Phase 2.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_UNKNOWN
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.update_coordinator import REQUEST_REFRESH_DEFAULT_COOLDOWN
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.smart_cover_automation import DOMAIN
 from custom_components.smart_cover_automation.config import ConfKeys
@@ -42,12 +46,12 @@ from custom_components.smart_cover_automation.const import (
     SELECT_KEY_LOCK_MODE,
     SENSOR_KEY_EVENING_CLOSURE_MODE,
     SENSOR_KEY_EVENING_CLOSURE_TIME,
+    SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX,
+    SENSOR_KEY_HEAT_PROTECTION_TEMP_MIN,
     SENSOR_KEY_MORNING_OPENING_MODE,
     SENSOR_KEY_MORNING_OPENING_TIME,
     SENSOR_KEY_SUN_AZIMUTH,
     SENSOR_KEY_SUN_ELEVATION,
-    SENSOR_KEY_TEMP_CURRENT_MAX,
-    SENSOR_KEY_TEMP_CURRENT_MIN,
     TIME_KEY_EVENING_CLOSURE_EXTERNAL_TIME,
     TIME_KEY_MORNING_OPENING_EXTERNAL_TIME,
     EveningClosureControl,
@@ -55,8 +59,7 @@ from custom_components.smart_cover_automation.const import (
     LockMode,
     ReopeningMode,
 )
-from custom_components.smart_cover_automation.sensor import HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS
-from tests.conftest import create_forecast_mock
+from tests.conftest import ForecastDay, create_forecast_mock
 
 # ============================================================================
 # Constants
@@ -158,6 +161,8 @@ async def _setup_integration(
     hass: HomeAssistant,
     entry: MockConfigEntry,
     temp_max: float = HOT_TEMP,
+    *,
+    forecast_days: tuple[ForecastDay, ...] | None = None,
 ) -> None:
     """Load the integration with entity states and patched weather forecast.
 
@@ -165,6 +170,7 @@ async def _setup_integration(
         hass: Home Assistant instance.
         entry: Config entry (already added to *hass*).
         temp_max: Forecast max temperature in °C.
+        forecast_days: Optional replacement forecast starting today.
     """
 
     covers = entry.options.get(ConfKeys.COVERS.value, [])
@@ -202,7 +208,7 @@ async def _setup_integration(
     # Patch the forecast retrieval
     with patch(
         "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
-        create_forecast_mock((temp_max, 18.0)),
+        create_forecast_mock(*(forecast_days if forecast_days is not None else ((temp_max, 18.0),))),
     ):
         assert await async_setup_component(hass, DOMAIN, {})
         await hass.async_block_till_done()
@@ -515,96 +521,88 @@ class TestSensorDataFlow:
     # ------------------------------------------------------------------
 
     #
-    # test_temp_current_max_sensor_value
+    # _temperature_summaries
     #
-    async def test_temp_current_max_sensor_value(
-        self,
-        hass: HomeAssistant,
-    ) -> None:
-        """temp_current_max sensor shows the forecast max temperature."""
-
-        entry = _create_config_entry(hass)
-        await _setup_integration(hass, entry, temp_max=HOT_TEMP)
-
-        entity_id = _entity_id_for_key(hass, entry, SENSOR_KEY_TEMP_CURRENT_MAX)
-        assert entity_id is not None, "temp_current_max sensor not registered"
-
-        state = hass.states.get(entity_id)
-        assert state is not None
-        assert float(state.state) == HOT_TEMP
-
-    # ------------------------------------------------------------------
-    # 2.9  Current min temperature sensor
-    # ------------------------------------------------------------------
-
-    async def test_temp_current_min_sensor_value(
-        self,
-        hass: HomeAssistant,
-    ) -> None:
-        """temp_current_min sensor shows the forecast min temperature."""
-
-        entry = _create_config_entry(hass)
-        await _setup_integration(hass, entry, temp_max=HOT_TEMP)
-
-        entity_id = _entity_id_for_key(hass, entry, SENSOR_KEY_TEMP_CURRENT_MIN)
-        assert entity_id is not None, "temp_current_min sensor not registered"
-
-        state = hass.states.get(entity_id)
-        assert state is not None
-        assert float(state.state) == 18.0
+    @staticmethod
+    def _temperature_summaries(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[State, State]:
+        """Return the registered high and low summaries."""
+        max_entity_id = _entity_id_for_key(hass, entry, SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX)
+        min_entity_id = _entity_id_for_key(hass, entry, SENSOR_KEY_HEAT_PROTECTION_TEMP_MIN)
+        assert max_entity_id is not None and min_entity_id is not None
+        max_state = hass.states.get(max_entity_id)
+        min_state = hass.states.get(min_entity_id)
+        assert max_state is not None and min_state is not None
+        return max_state, min_state
 
     async def test_forecast_influence_slider_updates_diagnostic_sensors(
         self,
         hass: HomeAssistant,
     ) -> None:
-        """Moving the slider refreshes all forecast sensors without a reload."""
+        """The slider switches both summaries between one and five temperatures without reload."""
 
+        forecast_days = ((30.0, 18.0), (34.0, 21.0), (32.0, 20.0), (28.0, 17.0))
         entry = _create_config_entry(hass)
-        await _setup_integration(hass, entry, temp_max=26.0)
+        await _setup_integration(hass, entry, forecast_days=forecast_days)
         coordinator = _get_coordinator(hass, entry)
-
-        def _sensor_values() -> dict[str, float]:
-            values = {}
-            for description in HEAT_PROTECTION_FORECAST_SENSOR_DESCRIPTIONS:
-                entity_id = _entity_id_for_key(hass, entry, description.key)
-                assert entity_id is not None, f"{description.key} sensor not registered"
-                state = hass.states.get(entity_id)
-                assert state is not None
-                values[description.key] = float(state.state)
-            return values
 
         slider_entity_id = _entity_id_for_key(hass, entry, NUMBER_KEY_HEAT_PROTECTION_FORECAST_INFLUENCE)
         assert slider_entity_id is not None
+        assert tuple(state.state for state in self._temperature_summaries(hass, entry)) == ("30.0 °C", "18.0 °C")
 
         with patch(
             "custom_components.smart_cover_automation.ha_interface.HomeAssistantInterface.get_daily_forecast_bundle",
-            create_forecast_mock((26.0, 18.0), (20.0, 15.0), (20.0, 15.0), (20.0, 15.0)),
+            create_forecast_mock(*forecast_days),
         ):
-            await coordinator.async_refresh()
-            await hass.async_block_till_done()
-            assert _sensor_values() == {
-                "temp_effective_max": 26.0,
-                "temp_effective_min": 18.0,
-                "temp_forecast_max": 20.0,
-                "temp_forecast_min": 15.0,
-                "heat_protection_forecast_weight_max": 0.0,
-                "heat_protection_forecast_weight_min": 0.0,
-            }
-
             await hass.services.async_call("number", "set_value", {"entity_id": slider_entity_id, "value": 100}, blocking=True)
             await hass.async_block_till_done()
 
+            high, low = self._temperature_summaries(hass, entry)
+            assert high.state == "31.6 / 30.0 / 34.0 / 32.0 / 28.0 °C"
+            assert low.state == "19.3 / 18.0 / 21.0 / 20.0 / 17.0 °C"
+            assert high.attributes["effective_temperature"] == pytest.approx(284 / 9)
+            assert high.attributes["today_temperature"] == 30.0
+            assert high.attributes["tomorrow_temperature"] == 34.0
+            assert high.attributes["day_2_temperature"] == 32.0
+            assert high.attributes["day_3_temperature"] == 28.0
+            assert high.attributes["temperature_unit"] == "°C"
+
+            await hass.services.async_call("number", "set_value", {"entity_id": slider_entity_id, "value": 0}, blocking=True)
+            await hass.async_block_till_done()
+            async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=REQUEST_REFRESH_DEFAULT_COOLDOWN + 1))
+            await hass.async_block_till_done()
+
         assert _get_coordinator(hass, entry) is coordinator
-        assert _sensor_values() == pytest.approx(
-            {
-                "temp_effective_max": 22.0,
-                "temp_effective_min": 16.0,
-                "temp_forecast_max": 20.0,
-                "temp_forecast_min": 15.0,
-                "heat_protection_forecast_weight_max": 200 / 3,
-                "heat_protection_forecast_weight_min": 200 / 3,
-            }
+        high, low = self._temperature_summaries(hass, entry)
+        assert (high.state, low.state) == ("30.0 °C", "18.0 °C")
+        assert high.attributes["today_temperature"] == high.attributes["effective_temperature"] == 30.0
+        assert "tomorrow_temperature" not in high.attributes
+
+    @pytest.mark.parametrize(
+        ("influence", "expected"),
+        [
+            (0, ("86.0 °F", STATE_UNKNOWN)),
+            (100, ("86.6 / 86.0 / — / 89.6 / 82.4 °F", "— / — / — / 68.0 / 62.6 °F")),
+        ],
+    )
+    async def test_temperature_summaries_keep_missing_day_slots_in_fahrenheit(
+        self,
+        hass: HomeAssistant,
+        influence: int,
+        expected: tuple[str, str],
+    ) -> None:
+        """Missing days don't move later values, and future lows don't stand in for today."""
+        hass.config.units = US_CUSTOMARY_SYSTEM
+        entry = _create_config_entry(hass, {ConfKeys.HEAT_PROTECTION_FORECAST_INFLUENCE.value: influence})
+        await _setup_integration(
+            hass,
+            entry,
+            forecast_days=((30.0, None), (None, None), (32.0, 20.0), (28.0, 17.0)),
         )
+        high, low = self._temperature_summaries(hass, entry)
+        assert (high.state, low.state) == expected
+        assert high.attributes["today_temperature"] == 86.0
+        assert high.attributes["temperature_unit"] == "°F"
+        assert low.attributes["effective_temperature"] is None
 
 
 class TestNumberEntityDataFlow:
@@ -1203,8 +1201,8 @@ class TestEntityRegistration:
         for key in (
             SENSOR_KEY_SUN_AZIMUTH,
             SENSOR_KEY_SUN_ELEVATION,
-            SENSOR_KEY_TEMP_CURRENT_MAX,
-            SENSOR_KEY_TEMP_CURRENT_MIN,
+            SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX,
+            SENSOR_KEY_HEAT_PROTECTION_TEMP_MIN,
         ):
             assert key in registered_keys, f"Sensor '{key}' not registered"
 

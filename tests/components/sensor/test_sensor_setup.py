@@ -11,17 +11,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
+from custom_components.smart_cover_automation.const import SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX, SENSOR_KEY_HEAT_PROTECTION_TEMP_MIN
 from custom_components.smart_cover_automation.sensor import (
     AutomationDisabledTimeRangeSensor,
     EveningClosureModeSensor,
     EveningClosureTimeSensor,
-    HeatProtectionForecastSensor,
+    HeatProtectionTemperatureSensor,
     MorningOpeningModeSensor,
     MorningOpeningTimeSensor,
     SunAzimuthSensor,
     SunElevationSensor,
-    TempCurrentMaxSensor,
-    TempCurrentMinSensor,
     async_setup_entry,
 )
 
@@ -40,9 +39,7 @@ async def test_async_setup_entry_creates_all_sensors(mock_coordinator_basic: Dat
     - MorningOpeningModeSensor
     - SunAzimuthSensor
     - SunElevationSensor
-    - TempCurrentMaxSensor
-    - TempCurrentMinSensor
-    - HeatProtectionForecastSensor (one per description)
+    - HeatProtectionTemperatureSensor (one for highs and one for lows)
 
     Coverage target: sensor.py lines 50-60
     """
@@ -67,8 +64,7 @@ async def test_async_setup_entry_creates_all_sensors(mock_coordinator_basic: Dat
     # Get the list of entities that were passed to async_add_entities
     entities_list = mock_add_entities.call_args[0][0]
 
-    # Verify we have exactly 15 entities
-    assert len(entities_list) == 15
+    assert len(entities_list) == 9
 
     # Verify each entity type is present
     entity_types = [type(entity) for entity in entities_list]
@@ -79,15 +75,9 @@ async def test_async_setup_entry_creates_all_sensors(mock_coordinator_basic: Dat
     assert MorningOpeningModeSensor in entity_types
     assert SunAzimuthSensor in entity_types
     assert SunElevationSensor in entity_types
-    assert TempCurrentMaxSensor in entity_types
-    assert TempCurrentMinSensor in entity_types
-    assert [entity.entity_description.key for entity in entities_list if isinstance(entity, HeatProtectionForecastSensor)] == [
-        "temp_effective_max",
-        "temp_effective_min",
-        "temp_forecast_max",
-        "temp_forecast_min",
-        "heat_protection_forecast_weight_max",
-        "heat_protection_forecast_weight_min",
+    assert [entity.entity_description.key for entity in entities_list if isinstance(entity, HeatProtectionTemperatureSensor)] == [
+        SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX,
+        SENSOR_KEY_HEAT_PROTECTION_TEMP_MIN,
     ]
 
 
@@ -135,7 +125,6 @@ async def test_async_setup_entry_with_real_hass_instance() -> None:
     mock_coordinator.data = {
         "sun_azimuth": 180.0,
         "sun_elevation": 45.0,
-        "temp_current_max": 25.0,
         "daily_max_temperature_threshold": 22.0,
         "covers": {},
     }
@@ -158,8 +147,7 @@ async def test_async_setup_entry_with_real_hass_instance() -> None:
         async_add_entities=capture_entities,
     )
 
-    # Verify we captured 15 entities
-    assert len(added_entities) == 15
+    assert len(added_entities) == 9
 
     # Verify entities are the correct types
     assert any(isinstance(e, AutomationDisabledTimeRangeSensor) for e in added_entities)
@@ -169,5 +157,4 @@ async def test_async_setup_entry_with_real_hass_instance() -> None:
     assert any(isinstance(e, MorningOpeningModeSensor) for e in added_entities)
     assert any(isinstance(e, SunAzimuthSensor) for e in added_entities)
     assert any(isinstance(e, SunElevationSensor) for e in added_entities)
-    assert any(isinstance(e, TempCurrentMaxSensor) for e in added_entities)
-    assert any(isinstance(e, TempCurrentMinSensor) for e in added_entities)
+    assert sum(isinstance(e, HeatProtectionTemperatureSensor) for e in added_entities) == 2

@@ -219,6 +219,6 @@ class TestCoordinatorErrorHandling:
         # Verify that automation stayed available despite missing forecast data
         assert coordinator.data is not None
         assert coordinator.data.weather_sunny is True
-        assert coordinator.data.temp_current_max is None
+        assert coordinator.data.temperature_assessment is None
         assert coordinator.data.temp_hot is None
         assert "Weather forecast unavailable" in caplog.text
