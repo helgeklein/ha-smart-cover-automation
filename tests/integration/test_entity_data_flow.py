@@ -575,7 +575,25 @@ class TestSensorDataFlow:
         high, low = self._temperature_summaries(hass, entry)
         assert (high.state, low.state) == ("30.0 °C", "18.0 °C")
         assert high.attributes["today_temperature"] == high.attributes["effective_temperature"] == 30.0
-        assert "tomorrow_temperature" not in high.attributes
+        for attribute, expected_high, expected_low in (
+            ("tomorrow_temperature", 34.0, 21.0),
+            ("day_2_temperature", 32.0, 20.0),
+            ("day_3_temperature", 28.0, 17.0),
+        ):
+            assert high.attributes[attribute] == expected_high
+            assert low.attributes[attribute] == expected_low
+
+    @pytest.mark.parametrize(("daily_low", "expected"), [(-0.04, "0.0 °C"), (-0.06, "-0.1 °C")])
+    async def test_temperature_summary_normalizes_displayed_negative_zero(
+        self, hass: HomeAssistant, daily_low: float, expected: str
+    ) -> None:
+        """Normalize rounded zero in the state without changing negative readings."""
+        entry = _create_config_entry(hass)
+        await _setup_integration(hass, entry, forecast_days=((10.0, daily_low),))
+
+        _, low = self._temperature_summaries(hass, entry)
+        assert low.state == expected
+        assert low.attributes["effective_temperature"] == daily_low
 
     @pytest.mark.parametrize(
         ("influence", "expected"),
@@ -603,6 +621,8 @@ class TestSensorDataFlow:
         assert high.attributes["today_temperature"] == 86.0
         assert high.attributes["temperature_unit"] == "°F"
         assert low.attributes["effective_temperature"] is None
+        assert low.attributes["tomorrow_temperature"] is None
+        assert low.attributes["day_2_temperature"] == 68.0
 
 
 class TestNumberEntityDataFlow:

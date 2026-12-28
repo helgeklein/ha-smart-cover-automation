@@ -25,7 +25,7 @@ The integration comes with the following sensors that help you understand the in
 - **Evening closure: enabled?** When enabled, covers will be closed at a fixed time or a certain time after sunset.
 - **Evening closure: mode** Shows how the evening closure time is calculated (absolute, relative to sunset, externally controlled).
 - **Evening closure: time** Depending on evening closure mode, an absolute time or the delay before/after sunset at which to close covers in the evening.
-- **Heat protection: maximum temperature** and **minimum temperature:** Show `Effective / Today / Tomorrow / +2 days / +3 days`, for example `31.6 / 30.0 / 34.0 / 32.0 / 28.0 °C`. The first value is compared with the heat protection threshold. The other values are the individual daily highs or lows used in the calculation. A dash (`—`) marks a missing value. At [0% forecast influence]({{ '/ui-configuration-entities/#forecast-influence' | relative_url }}), only the effective temperature is shown, for example `30.0 °C`.
+- **Heat protection: maximum temperature** and **minimum temperature:** Show `Effective / Today / Tomorrow / +2 days / +3 days`, for example `31.6 / 30.0 / 34.0 / 32.0 / 28.0 °C`. The first value is the effective temperature used for the threshold comparison, rounded for display. The other values are the individual daily highs or lows. A dash (`—`) marks a missing value. At [0% forecast influence]({{ '/ui-configuration-entities/#forecast-influence' | relative_url }}), the state shows only the effective temperature, for example `30.0 °C`. The forecast values are still available as attributes.
 - **Lock status**: Whether lock mode is enabled or disabled.
 - **Morning opening: mode** Shows how the morning opening time is calculated (absolute, relative to sunrise, externally controlled).
 - **Morning opening: time** Depending on morning opening mode, an absolute time or the delay before/after sunrise at which to open covers in the morning.
@@ -36,7 +36,7 @@ The integration comes with the following sensors that help you understand the in
 - **Weather: hot?** Do the effective maximum and minimum temperatures reach the configured thresholds? If external control is enabled, this shows the state of the external control switch instead.
 - **Weather: sunny?** Is the day expected to be at least partly sunny? Derived from the configured weather forecast sensor.
 
-On narrow screens, open the sensor's details to see the full summary. You can inspect the individual numeric attributes in **Developer tools** → **States**. The sensor state is text, so use `effective_temperature` in automations that compare against a threshold. If you used the old **Temperature: today's maximum** or **today's minimum** sensor, use the `today_temperature` attribute of the corresponding new sensor instead.
+On narrow screens, open the sensor's details to see the full summary. You can inspect the individual numeric attributes in **Developer tools** → **States**. Use the unrounded `effective_temperature` attribute for custom threshold comparisons. To follow the integration's hot-weather decision, use **Weather: hot?** instead. If you used the old **Temperature: today's maximum** or **today's minimum** sensor, use the `today_temperature` attribute of the corresponding new sensor instead.
 
 ## Debugging
 

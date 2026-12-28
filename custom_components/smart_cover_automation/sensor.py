@@ -468,8 +468,7 @@ class HeatProtectionTemperatureSensor(IntegrationSensor):
             effective, today, future = assessment.effective_min, assessment.today_min, assessment.future_lows
 
         readings: dict[str, float | None] = {_ATTR_EFFECTIVE_TEMPERATURE: effective, _ATTR_TODAY_TEMPERATURE: today}
-        if assessment.forecast_influence > HEAT_PROTECTION_FORECAST_INFLUENCE_MIN:
-            readings.update(zip(_ATTR_FUTURE_TEMPERATURES, future, strict=True))
+        readings.update(zip(_ATTR_FUTURE_TEMPERATURES, future, strict=True))
         return {
             key: TemperatureConverter.convert(value, UnitOfTemperature.CELSIUS, unit) if value is not None else None
             for key, value in readings.items()
@@ -492,7 +491,7 @@ class HeatProtectionTemperatureSensor(IntegrationSensor):
             return None
 
         summary = " / ".join(
-            f"{value:.{_TEMPERATURE_DISPLAY_PRECISION}f}" if value is not None else _MISSING_TEMPERATURE for value in values
+            f"{value:z.{_TEMPERATURE_DISPLAY_PRECISION}f}" if value is not None else _MISSING_TEMPERATURE for value in values
         )
         return f"{summary} {unit}"
 

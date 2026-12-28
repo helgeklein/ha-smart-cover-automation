@@ -1044,8 +1044,8 @@ class TestAsyncRemoveStaleRegistryEntities:
 
         mock_registry.async_remove.assert_called_once_with(stale_entity.entity_id)
 
-    async def test_cleanup_removes_today_temperature_sensors_only_for_current_entry(self, hass: HomeAssistant) -> None:
-        """Remove the released daily temperature sensors without touching other instances."""
+    async def test_cleanup_removes_retired_temperature_sensors_only_for_current_entry(self, hass: HomeAssistant) -> None:
+        """Remove released and unreleased temperature diagnostics without touching other instances."""
         entry = MockConfigEntry(domain=const.DOMAIN)
         other_entry = MockConfigEntry(domain=const.DOMAIN)
         entry.add_to_hass(hass)
@@ -1057,7 +1057,16 @@ class TestAsyncRemoveStaleRegistryEntities:
                 "sensor", const.DOMAIN, f"{config_entry.entry_id}_{key}", config_entry=config_entry
             ).entity_id
 
-        old_keys = ("temp_current_max", "temp_current_min")
+        old_keys = (
+            "temp_current_max",
+            "temp_current_min",
+            "temp_effective_max",
+            "temp_effective_min",
+            "temp_forecast_max",
+            "temp_forecast_min",
+            "heat_protection_forecast_weight_max",
+            "heat_protection_forecast_weight_min",
+        )
         stale_ids = [register_sensor(entry, key) for key in old_keys]
         other_ids = [register_sensor(other_entry, key) for key in old_keys]
         active_id = register_sensor(entry, const.SENSOR_KEY_HEAT_PROTECTION_TEMP_MAX)
